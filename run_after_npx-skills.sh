@@ -57,7 +57,12 @@ const fs = require("fs");
 const lock = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
 for (const [name, entry] of Object.entries(lock.skills || {})) {
   if (!entry.source) continue;
-  const source = entry.ref ? `${entry.source}#${entry.ref}` : entry.source;
+  // Well-known (URL-hosted) sources record a bare host in `source`, which the
+  // CLI would misread as a git repo; reinstall from the recorded base URL.
+  const base = entry.sourceType === "well-known" && entry.sourceBaseUrl
+    ? entry.sourceBaseUrl
+    : entry.source;
+  const source = entry.ref ? `${base}#${entry.ref}` : base;
   console.log(`${name}\t${source}`);
 }
 ' "$lock_file")
