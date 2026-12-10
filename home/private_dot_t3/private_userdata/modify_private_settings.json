@@ -1,0 +1,53 @@
+#!/bin/sh
+# Partially manage T3 Code's ~/.t3/userdata/settings.json.
+#
+# Owned (overwritten every apply): the Claude provider's GITHUB_PERSONAL_ACCESS_TOKEN
+# environment variable, set to this machine's active `gh auth token`. T3 Code does
+# not pass shell exports such as ~/.zshenv's to the sessions it starts, so the
+# official Claude GitHub plugin (which reads this variable) needs it here.
+#
+# The value is stored as a plain (non-sensitive) entry: T3 Code keeps such values
+# in the file exactly as written, whereas a sensitive one moves into its secret
+# store and would show as drift on every apply. The file is 0600.
+#
+# Everything else is peripheral and passes through. With no gh token, nothing is
+# owned and the input passes through unchanged. If the owned entry already holds
+# the token, the input is emitted byte for byte.
+set -eu
+
+raw=$(cat; printf X)
+input=${raw%X}
+
+GH_PAT=$(gh auth token 2>/dev/null || true)
+export GH_PAT
+case "$input" in *[![:space:]]*) ;; *) GH_PAT= ;; esac   # T3 Code has not written its settings yet
+if [ -z "$GH_PAT" ]; then
+  printf '%s' "$input"
+  exit 0
+fi
+
+own='
+def owned_name: "GITHUB_PERSONAL_ACCESS_TOKEN";
+def own:
+  .providerInstances.claudeAgent //= {"driver": "claudeAgent"}
+  | (.providerInstances.claudeAgent.environment // []) as $env
+  | .providerInstances.claudeAgent.environment =
+      (if any($env[]; .name == owned_name)
+       then [$env[] | if .name == owned_name
+                      then .value = env.GH_PAT | del(.sensitive, .valueRedacted)
+                      else . end]
+       else $env + [{"name": owned_name, "value": env.GH_PAT}] end);
+'
+
+if printf '%s' "$input" | jq -e "$own . == own" >/dev/null; then
+  printf '%s' "$input"
+  exit 0
+fi
+
+# Repair: reserialise, mirroring the input's trailing-newline shape.
+out=$(printf '%s' "$input" | jq "$own own")
+case "$input" in
+  *'
+') printf '%s\n' "$out" ;;
+  *) printf '%s' "$out" ;;
+esac

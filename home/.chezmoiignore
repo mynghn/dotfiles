@@ -1,2 +1,8 @@
 # Python bytecode from local test runs of run_ scripts.
 **/__pycache__
+
+# T3 Code: own its settings only where T3 Code has already created them.
+{{ if not (stat (joinPath .chezmoi.homeDir ".t3/userdata/settings.json")) }}
+.t3
+.t3/**
+{{ end }}

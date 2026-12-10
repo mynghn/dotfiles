@@ -72,6 +72,19 @@ modifier_cases "gitconfig" "sh $T/git.sh" "$T/gc" \
   "test \"\$(git config -f $T/o filter.lfs.required)\" = true && ! git config -f $T/o core.excludesfile && true" \
   "git config -f $T/o alias.co >/dev/null && true"
 
+# --- ~/.t3/userdata/settings.json (gh stubbed with a fake token) --------------
+mkdir -p "$T/ghbin"; printf '#!/bin/sh\necho gho_fake\n' > "$T/ghbin/gh"; chmod +x "$T/ghbin/gh"
+printf '#!/bin/sh\nPATH="%s:$PATH" exec sh "%s"\n' "$T/ghbin" "$SRC/private_dot_t3/private_userdata/modify_private_settings.json" > "$T/t3.sh"
+t3="sh $T/t3.sh"
+printf '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","usageAccess":"allowed"}}}\n' | $t3 > "$T/t3.json"
+modifier_cases "t3 settings.json" "$t3" "$T/t3.json" \
+  "jq '.chatWidth=3 | .providerInstances.claudeAgent.environment += [{\"name\":\"MINE\",\"value\":\"1\"}]'" \
+  "jq '(.providerInstances.claudeAgent.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")) |= {name, value:\"\", sensitive:true, valueRedacted:true}'" \
+  "jq -e '[.providerInstances.claudeAgent.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")] == [{\"name\":\"GITHUB_PERSONAL_ACCESS_TOKEN\",\"value\":\"gho_fake\"}]'" \
+  "jq -e '.chatWidth==3 and .providerInstances.claudeAgent.usageAccess==\"allowed\" and (.providerInstances.claudeAgent.environment|map(.name)|index(\"MINE\"))!=null'"
+check "t3: no gh token passes through" "env PATH=/usr/bin:/bin sh $SRC/private_dot_t3/private_userdata/modify_private_settings.json < $T/p | cmp -s - $T/p"
+check "t3: no settings file yet stays empty" "test -z \"\$($t3 < /dev/null)\""
+
 # --- one-time release (synthetic old-machine fixture) ------------------------
 echo "release (run_once_before_20261211)"
 H="$T/home"; mkdir -p "$H/.claude/hooks" "$H/.agents/skills/grill-me" "$H/.agents/skills/code-review-mp" "$H/.codex"
