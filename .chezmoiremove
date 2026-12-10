@@ -24,3 +24,4 @@
 .claude/skills/leanplan-*
 .agents/skills/ss-*
 .claude/skills/ss-*
+.claude/hooks/dispatch-model-choice.sh
