@@ -55,8 +55,11 @@ while IFS= read -r spec; do
 done < <(node -e '
 const fs = require("fs");
 const lock = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+// Install only chezmoi-owned skills. Other lock entries are peripheral: a
+// retired skill released from this machine must not be reinstalled here.
+const owned = new Set({{ keys .skillLock.entries | toJson }});
 for (const [name, entry] of Object.entries(lock.skills || {})) {
-  if (!entry.source) continue;
+  if (!owned.has(name) || !entry.source) continue;
   // Well-known (URL-hosted) sources record a bare host in `source`, which the
   // CLI would misread as a git repo; reinstall from the recorded base URL.
   const base = entry.sourceType === "well-known" && entry.sourceBaseUrl

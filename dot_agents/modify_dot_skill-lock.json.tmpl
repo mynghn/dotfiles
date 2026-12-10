@@ -1,0 +1,22 @@
+#!/bin/sh
+# Partially manage ~/.agents/.skill-lock.json (see docs/features/0005-*/design.md).
+# Owned: the skill entries in .chezmoidata/skills.json and chezmoiManagedAgents.
+# Peripheral: entries installed ad hoc on a machine (e.g. via find-skills), and
+# anything else the Skills CLI records. Conforming input passes byte for byte.
+set -eu
+raw=$(cat; printf X)
+input=${raw%X}
+case "$input" in
+  *[![:space:]]*) ;;
+  *) input='{"version": 3, "skills": {}}' ;;
+esac
+owned=$(cat <<'JSON'
+{{ .skillLock | toJson }}
+JSON
+)
+own='def own: .skills = ((.skills // {}) + $o.entries) | .chezmoiManagedAgents = $o.agents;'
+if printf '%s' "$input" | jq -e --argjson o "$owned" "$own . == own" >/dev/null; then
+  printf '%s' "$input"
+else
+  printf '%s' "$input" | jq --argjson o "$owned" "$own own"
+fi
