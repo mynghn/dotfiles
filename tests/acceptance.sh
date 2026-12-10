@@ -89,8 +89,8 @@ check "t3: no settings file yet stays empty" "test -z \"\$($t3 < /dev/null)\""
 python3 "$SRC/dot_config/modify_AGENTS.md" < /dev/null > "$T/agents.md"
 modifier_cases "global AGENTS.md" "python3 $SRC/dot_config/modify_AGENTS.md" "$T/agents.md" \
   "cat - <(printf '\n<mine>\nlocal rule\n</mine>\n')" \
-  "sed 's/keep it brief/be verbose/'" \
-  "grep -q 'keep it brief' " "grep -q '^local rule' "
+  "sed 's/keep caveats and failures/drop caveats/'" \
+  "grep -q 'keep caveats and failures' " "grep -q '^local rule' "
 
 # --- one-time release (synthetic old-machine fixture) ------------------------
 echo "release (run_once_before_20261211)"

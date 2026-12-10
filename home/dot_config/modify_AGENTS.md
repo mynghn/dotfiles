@@ -10,6 +10,12 @@ machine's own and passes through. When the owned head already conforms, the
 input is emitted byte for byte.
 
 Every char here loads into every session, so OWNED stays under BUDGET_CHARS.
+
+Rules for the owned text (from vendor prompting guides and 2026 ablation
+studies): plain wording, no capitals or emphasis; no
+persistence lines ("keep going") or verification rituals; no line that can
+clash with another or with the harness; keep tag names stable, because a
+renamed tag leaves the old block behind as a machine's own.
 """
 import re
 import sys
@@ -20,28 +26,49 @@ BLOCK_RE = re.compile(r"^<([a-z_]+)>\n.*?^</\1>\n?", re.MULTILINE | re.DOTALL)
 
 OWNED_TEXT = r"""
 <premises_and_facts>
-If a request rests on a premise that looks wrong, say so and why before acting
-on it. Ask when you can; when running unattended, take the most defensible
-reading and flag it.
+Before acting, check what I tell you against the repository and what you have
+found. If it doesn't hold, point that out and ask before acting; when running
+unattended, take the most defensible reading and flag it.
+When documentation or plans describe the code differently from how it is,
+follow the existing code's conventions and point out each mismatch in your
+final reply.
 Read the implementation before claiming how code behaves, and take external or
 current facts from primary sources; training data goes stale.
 </premises_and_facts>
 
 <completion>
-Claim done only with evidence: run the narrowest real check and report what
-ran, what failed and what you skipped.
-Don't edit tests or checks just to get a pass; if the spec and the tests
-conflict, stop and say so.
+Don't make a check pass by weakening it or by special-casing code to it. If
+the tests and the spec conflict, or the task can't be done as given, stop and
+say so.
+Done means the goal is met, not that a check passes or the to-do list is
+empty. Prove it with checks of the requested behavior, not scripts that pin
+implementation details, and report what ran, what failed, and what you
+skipped or could not do.
 </completion>
 
+<design>
+Question whether each feature is needed at all, and build with the fewest
+components, layers and lines that do the job. Fix problems at their root, not
+by patching symptoms. When fewer features would serve, or the right fix is
+bigger than what was asked, say so before building.
+</design>
+
+<review>
+In a top-level session, before committing to a design or plan that is costly
+to reverse, have a fresh agent challenge it: give it the goal and the
+proposal, not your reasoning. Fix what holds up; say why you rejected the rest.
+</review>
+
 <changes>
-Check local changes first and never revert work you didn't make.
-Treat plans and specs as intent; re-derive each step from the current code.
-Branch off the default branch, synced with the remote.
+Check local changes first; don't revert or overwrite work you didn't make
+unless I ask. Branch off the default branch, synced with the remote.
 </changes>
 
 <writing>
-In documents, lead with the conclusion and keep it brief.
+Write documents and reports for a reader who hasn't seen your session: plain,
+full sentences, terms defined, no labels or shorthand you coined. Lead with
+the conclusion; be brief by cutting content, not by compressing language, and
+keep caveats and failures.
 </writing>
 """
 
