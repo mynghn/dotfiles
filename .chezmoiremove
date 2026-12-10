@@ -2,3 +2,25 @@
 .codex/skills/grpcurl
 .agents/skills/mgrep
 .agents/skills/context7
+.claude/skills/synced
+{{- /* 2026-12-11 harness slim: everything except archify, grpcurl, find-skills.
+       Listed so machines that still have these lose them on apply. */}}
+{{- range $s := list
+  "agent-architectures-knowledge-base" "agent-runtime-knowledge-base"
+  "context-engineering-knowledge-base" "evaluation-observability-knowledge-base"
+  "prompt-engineering-knowledge-base" "skill-design-knowledge-base"
+  "tool-design-knowledge-base" "compact-focus" "handoff"
+  "metacognition-freshness" "metacognition-maintenance"
+  "chezmoi-freshness" "code-review-mp" "grill-me" "grilling"
+  "requesting-code-review" "receiving-code-review" "illustrated-explainer"
+  "eli5" "archify-pr" "software-digest" "software-digest-ko" "ko-quality"
+  "humanizer" "style-guide" "grammar-checker" "local-search" "orchestration"
+  "aicc-storage-cleanup" "device-storage-cleanup" }}
+.agents/skills/{{ $s }}
+.claude/skills/{{ $s }}
+.codex/skills/{{ $s }}
+{{- end }}
+.agents/skills/leanplan-*
+.claude/skills/leanplan-*
+.agents/skills/ss-*
+.claude/skills/ss-*
