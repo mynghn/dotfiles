@@ -1,0 +1,70 @@
+# Portable vs peripheral: file-by-file classification (draft)
+
+**Portable** means chezmoi owns that part. **Peripheral** means it's left to the machine. **Stale** means it's a candidate for deletion (by the user, not chezmoi).
+The rules are in [design.md](design.md). Every file may keep peripheral parts.
+
+## Shell
+| File | Portable (owned) | Peripheral | Stale |
+|---|---|---|---|
+| `~/.zshrc` | oh-my-zsh setup (`ZSH`, empty theme, `plugins=(git zsh-syntax-highlighting zsh-autosuggestions fast-syntax-highlighting)`), `starship init` | Toolchain installer lines (sdkman, nvm, pyenv, phpenv/phpbrew + PHP build options, maven, deno, gcloud, bun), `BUF_TOKEN`, AWS SSO helper + kubectl-prod/dev aliases, the `gh()` mynghn account router | About 70 lines of commented-out oh-my-zsh template |
+| `~/.zshenv` | `brew shellenv` | Work secrets (`SOCAR_DB_*`, `ACCOUNTS_DRIVER_LICENSE_TOKEN`), `TEMPORAL_TARGET`, `GITHUB_PERSONAL_ACCESS_TOKEN` from `gh auth token --user socar-nio` (an account name specific to this machine) | `CODEX_GITHUB_PERSONAL_ACCESS_TOKEN` (no consumer left; plaintext PAT, so revoke it) |
+| `~/.zprofile` | — | JetBrains Toolbox and pipx PATH lines | `brew shellenv` duplicated from `.zshenv` |
+| `~/.profile`, `~/.bash_profile` | — | deno and sdkman installer lines | — |
+
+The oh-my-zsh custom plugins (`zsh-syntax-highlighting`, `zsh-autosuggestions`, `fast-syntax-highlighting`) are git checkouts. If the plugin list is portable, those checkouts need to be portable too, as chezmoi externals.
+
+## Git
+| File | Portable | Peripheral | Stale |
+|---|---|---|---|
+| `~/.gitconfig` | `core.excludesfile`, the gh credential helper for github.com and gist, the git-lfs filter | `user.name`/`user.email` (work identity), the `includeIf` for leanplan → mynghn identity | Sourcetree difftool/mergetool and `commit.template = ~/.stCommitMsg` (if Sourcetree is unused) |
+| `~/.gitignore_global` | The whole file | — | — |
+
+## Terminal
+| File | Status |
+|---|---|
+| `~/.tmux.conf`, `~/.config/starship.toml` | Already chezmoi-owned (whole file) |
+
+## Claude Code
+| File | Portable (owned) | Peripheral | Stale |
+|---|---|---|---|
+| `~/.claude/settings.json` | `statusLine`; own hooks (chezmoi-guard, gh-comment-attribution); sync flags; `allowedMcpServers` entries (chezmoi's 7 unioned with the machine's); `enabledPlugins` github | `env` (ZeroOps), `advisorModel`, php/kotlin LSP plugins, socar-marketplace and its plugins | Disabled entries for slack/atlassian/bigquery/dducks plugins (uninstall them) |
+| `~/.claude/CLAUDE.md` (link), `statusline.sh`, `hooks/*.sh` | Whole | — | — |
+| `~/.claude/keybindings.json` | — | — | The only binding is for Orca, so delete it |
+| `~/.claude.json` | — | Whole (app state, project trust, sign-in, usage counters) | 5 `.claude.json.backup.*` files |
+| `~/.claude/settings.json.bak*` | — | — | Stale. They contain the old telemetry token. |
+
+## Codex
+| File | Portable | Peripheral |
+|---|---|---|
+| `~/.codex/AGENTS.md` (link) | Whole | — |
+| `~/.codex/config.toml` | Nothing (defaults) | Whole (trust entries, ZeroOps block, app-written settings) |
+| `~/.codex/memories/` | — | Whole |
+
+## Skills
+| Item | Portable | Peripheral |
+|---|---|---|
+| `grpcurl` (chezmoi source) | Whole | — |
+| `.skill-lock.json` | archify and find-skills entries | Other entries (ad hoc `find-skills` installs) |
+
+## Other coding agents
+Gemini, Cursor, Copilot, Droid, Grok, Kimi, pi, omp, OpenClaude, Command Code, Hermes, Amp, Devin and Muse contain **only Orca's hook wiring**, written on 2026-07-30 with a `.bak` beside each file, plus their own app and auth state. Nothing in them is user-authored.
+- **Since Orca is retired:** those hook entries, `~/.orca/agent-hooks` and `~/.claude/keybindings.json` are stale. `~/.orca/jira-tokens` is a credential, so the user decides what to do with it.
+- **Everything else in these folders:** peripheral.
+
+## Tools
+| Item | Verdict |
+|---|---|
+| `~/.config/zed/settings.json` | **Portable**: hand-tuned (font, panels, inlay hints, git diff base, theme, inline assistant model). Skip `prompts/` and `conversations/`. |
+| `~/.config/git/ignore` vs `~/.gitignore_global` | **Duplicates.** Git reads the XDG file only when `core.excludesfile` is unset, so today only `~/.gitignore_global` is read. Keep one: own `~/.config/git/ignore` and drop the `core.excludesfile` override. |
+| `~/.config/git/mynghn.identity` | Portable (personal identity), loaded by the peripheral `includeIf` |
+| `~/.ssh/config` | Portable candidate: `Host github.com` with AddKeysToAgent and UseKeychain (macOS) |
+| `~/.config/claude/notify.sh` | Stale: no hook calls it any more |
+| `~/.config/qmd/index.yml`, `~/.config/metacognition` | Stale: they index or point at the retired Metacognition vault |
+| `~/.config/zellij` | Stale: an 18 KB default dump with one change, unused since February |
+| `~/.config/gh/config.yml`, `~/.docker/config.json`, `~/.config/containers`, `~/.config/uv`, `~/.testcontainers.properties`, `~/.gitflow_export`, `~/.config/cmux`, `~/.config/socar-cost-settlement`, `~/.config/aicc` | Peripheral: app- or installer-written, work-specific, or secrets |
+| `~/.config/temporalio`, `~/.hgignore_global`, `~/.config/iterm2`, `~/.cmuxterm` (about 150 MB of logs), `~/.mgrep` | Stale |
+
+## Memories
+- **Codex keeps one global memory** for all projects: `~/.codex/memories/` (`MEMORY.md` is 839 lines, plus a user-profile summary and 22 rollout summaries) and `memories_v2/`.
+- **Claude's auto-memory is per project:** `~/.claude/projects/<path>/memory/`, 19 projects. The `-Users-admin` entry is just the project for sessions started in `~`, not a global store.
+- **All of it is peripheral.** Memory is machine-written and keeps accumulating.
