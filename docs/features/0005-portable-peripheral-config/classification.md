@@ -1,6 +1,6 @@
 # Portable vs peripheral: file-by-file classification
 
-Decisions 2026-12-11. Built so far: Claude settings, Zed, skill lock, one-time release. Pending: shell files and git ignore.
+Decisions 2026-12-11; all built (see design.md).
 
 **Portable** means chezmoi owns that part. **Peripheral** means it's left to the machine. **Stale** means it's a candidate for deletion (by the user, not chezmoi).
 The rules are in [design.md](design.md). Every file may keep peripheral parts.
