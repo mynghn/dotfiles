@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Partially manage ~/.config/zed/settings.json (see docs/features/0005-*/design.md).
+
+Owned: the leaf settings in OWNED, each overwritten every apply. Everything else
+(keys Zed or the machine adds) is peripheral. Zed writes JSONC: comments and
+trailing commas. When the owned leaves already hold their values, the input is
+emitted byte for byte, so its comments and layout survive. Only a repair
+reserialises it as plain JSON.
+"""
+import json
+import sys
+
+OWNED = {
+    ("terminal", "font_family"): "ZedMono Nerd Font Mono",
+    ("code_lens",): "on",
+    ("inlay_hints", "enabled"): True,
+    ("inlay_hints", "show_background"): False,
+    ("inlay_hints", "show_value_hints"): True,
+    ("git", "diff_base"): "head",
+    ("cli_default_open_behavior",): "new_window",
+    ("debugger", "dock"): "bottom",
+    ("outline_panel", "dock"): "left",
+    ("git_panel", "tree_view"): True,
+    ("git_panel", "dock"): "left",
+    ("collaboration_panel", "button"): False,
+    ("project_panel", "dock"): "left",
+    ("agent", "inline_assistant_model"): {
+        "provider": "openai-subscribed", "model": "gpt-6.1-sol", "enable_thinking": False},
+    ("agent", "button"): False,
+    ("agent", "threads_sidebar", "position"): "right",
+    ("ui_font_size",): 16,
+    ("buffer_font_size",): 15,
+    ("theme",): {"mode": "system", "light": "One Light", "dark": "One Dark"},
+}
+
+
+def strip_jsonc(text):
+    """Drop // and /* */ comments and trailing commas, leaving strings intact."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            i = text.find("\n", i) if "\n" in text[i:] else n
+        elif text.startswith("/*", i):
+            i = text.find("*/", i + 2) + 2
+        else:
+            out.append(c)
+            i += 1
+    s = "".join(out)
+    # Trailing commas: a comma followed only by whitespace before } or ].
+    res, k = [], 0
+    while k < len(s):
+        if s[k] == '"':
+            j = k + 1
+            while j < len(s) and s[j] != '"':
+                j += 2 if s[j] == "\\" else 1
+            res.append(s[k:j + 1])
+            k = j + 1
+            continue
+        if s[k] == ",":
+            j = k + 1
+            while j < len(s) and s[j] in " \t\r\n":
+                j += 1
+            if j < len(s) and s[j] in "}]":
+                k += 1
+                continue
+        res.append(s[k])
+        k += 1
+    return "".join(res)
+
+
+def get(d, path):
+    for p in path:
+        if not isinstance(d, dict) or p not in d:
+            return None, False
+        d = d[p]
+    return d, True
+
+
+def main():
+    raw = sys.stdin.read()
+    data = json.loads(strip_jsonc(raw)) if raw.strip() else {}
+    if all(get(data, p) == (v, True) for p, v in OWNED.items()):
+        sys.stdout.write(raw)
+        return
+    for path, value in OWNED.items():
+        d = data
+        for p in path[:-1]:
+            if not isinstance(d.get(p), dict):
+                d[p] = {}
+            d = d[p]
+        d[path[-1]] = value
+    sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+main()
