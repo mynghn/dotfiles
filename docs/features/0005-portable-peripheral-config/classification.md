@@ -1,4 +1,6 @@
-# Portable vs peripheral: file-by-file classification (draft)
+# Portable vs peripheral: file-by-file classification
+
+Decisions 2026-12-11. Built so far: Claude settings, Zed, skill lock, one-time release. Pending: shell files and git ignore.
 
 **Portable** means chezmoi owns that part. **Peripheral** means it's left to the machine. **Stale** means it's a candidate for deletion (by the user, not chezmoi).
 The rules are in [design.md](design.md). Every file may keep peripheral parts.
@@ -7,7 +9,7 @@ The rules are in [design.md](design.md). Every file may keep peripheral parts.
 | File | Portable (owned) | Peripheral | Stale |
 |---|---|---|---|
 | `~/.zshrc` | oh-my-zsh setup (`ZSH`, empty theme, `plugins=(git zsh-syntax-highlighting zsh-autosuggestions fast-syntax-highlighting)`), `starship init` | Toolchain installer lines (sdkman, nvm, pyenv, phpenv/phpbrew + PHP build options, maven, deno, gcloud, bun), `BUF_TOKEN`, AWS SSO helper + kubectl-prod/dev aliases, the `gh()` mynghn account router | About 70 lines of commented-out oh-my-zsh template |
-| `~/.zshenv` | `brew shellenv` | Work secrets (`SOCAR_DB_*`, `ACCOUNTS_DRIVER_LICENSE_TOKEN`), `TEMPORAL_TARGET`, `GITHUB_PERSONAL_ACCESS_TOKEN` from `gh auth token --user socar-nio` (an account name specific to this machine) | `CODEX_GITHUB_PERSONAL_ACCESS_TOKEN` (no consumer left; plaintext PAT, so revoke it) |
+| `~/.zshenv` | `brew shellenv`; `GITHUB_PERSONAL_ACCESS_TOKEN=$(gh auth token)` (the active gh account; it ships with the owned GitHub plugin) | Work secrets (`SOCAR_DB_*`, `ACCOUNTS_DRIVER_LICENSE_TOKEN`), `TEMPORAL_TARGET`,  | `CODEX_GITHUB_PERSONAL_ACCESS_TOKEN` (no consumer left; plaintext PAT, so revoke it) |
 | `~/.zprofile` | — | JetBrains Toolbox and pipx PATH lines | `brew shellenv` duplicated from `.zshenv` |
 | `~/.profile`, `~/.bash_profile` | — | deno and sdkman installer lines | — |
 
@@ -54,10 +56,10 @@ Gemini, Cursor, Copilot, Droid, Grok, Kimi, pi, omp, OpenClaude, Command Code, H
 ## Tools
 | Item | Verdict |
 |---|---|
-| `~/.config/zed/settings.json` | **Portable**: hand-tuned (font, panels, inlay hints, git diff base, theme, inline assistant model). Skip `prompts/` and `conversations/`. |
+| `~/.config/zed/settings.json` | **Portable (built)**: hand-tuned (font, panels, inlay hints, git diff base, theme, inline assistant model). Skip `prompts/` and `conversations/`. |
 | `~/.config/git/ignore` vs `~/.gitignore_global` | **Duplicates.** Git reads the XDG file only when `core.excludesfile` is unset, so today only `~/.gitignore_global` is read. Keep one: own `~/.config/git/ignore` and drop the `core.excludesfile` override. |
 | `~/.config/git/mynghn.identity` | Portable (personal identity), loaded by the peripheral `includeIf` |
-| `~/.ssh/config` | Portable candidate: `Host github.com` with AddKeysToAgent and UseKeychain (macOS) |
+| `~/.ssh/config` | Peripheral: it points at a device-specific key path |
 | `~/.config/claude/notify.sh` | Stale: no hook calls it any more |
 | `~/.config/qmd/index.yml`, `~/.config/metacognition` | Stale: they index or point at the retired Metacognition vault |
 | `~/.config/zellij` | Stale: an 18 KB default dump with one change, unused since February |
@@ -68,3 +70,6 @@ Gemini, Cursor, Copilot, Droid, Grok, Kimi, pi, omp, OpenClaude, Command Code, H
 - **Codex keeps one global memory** for all projects: `~/.codex/memories/` (`MEMORY.md` is 839 lines, plus a user-profile summary and 22 rollout summaries) and `memories_v2/`.
 - **Claude's auto-memory is per project:** `~/.claude/projects/<path>/memory/`, 19 projects. The `-Users-admin` entry is just the project for sessions started in `~`, not a global store.
 - **All of it is peripheral.** Memory is machine-written and keeps accumulating.
+
+## Identity
+Work and personal identity (git `user.*`, the `gh()` account router, `includeIf` identities) is peripheral. It only matters on this machine.
