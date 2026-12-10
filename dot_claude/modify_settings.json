@@ -27,24 +27,33 @@ settings=$(printf '%s' "$input" | jq '
     "type": "command",
     "command": "~/.claude/statusline.sh"
   } |
-  .alwaysThinkingEnabled = true |
-  .permissionMode = "auto" |
-  # Opt out of built-in commit/PR instructions + git-status snapshot.
-  # Static prompt reduction: ~2k tokens/session (Sonnet), ~2.6k (Opus 4.7 xhigh).
-  # Measured on v2.1.117; no cache-prefix invalidation observed.
-  .includeGitInstructions = false |
-  .enabledPlugins = ((.enabledPlugins // {}) | with_entries(select(
-    (.key | test("^(context7|mgrep)(@|$)|@Mixedbread-Grep$"; "i")) | not
-  ))) |
-  if has("mcpServers") then
-    .mcpServers |= with_entries(select(.key | test("^(context7|mgrep)$"; "i") | not))
-  else . end |
-  # chezmoi owns only the entries pointing at its own ~/.claude/hooks/ scripts.
-  # Anything else in the live file was injected by another tool (Orca
-  # agent-hooks, for one) and is carried through untouched rather than clobbered
-  # — an unrecognized entry is always preserved, never dropped.
+  .allowedMcpServers = [
+    {
+      "serverUrl": "https://mcp.datadoghq.com/v1/mcp"
+    },
+    {
+      "serverUrl": "https://mcp.atlassian.com/v2/mcp"
+    },
+    {
+      "serverUrl": "https://drivemcp.googleapis.com/mcp/v1"
+    },
+    {
+      "serverUrl": "https://gmailmcp.googleapis.com/mcp/v1"
+    },
+    {
+      "serverUrl": "https://mcp.slack.com/mcp"
+    },
+    {
+      "serverUrl": "https://api.githubcopilot.com/mcp/"
+    },
+    {
+      "serverName": "chrome-devtools"
+    }
+  ] |
+  .syncClaudeAiSkills = false |
+  .syncClaudeAiPlugins = false |
   .hooks.PreToolUse = ([{
-    "matcher": "Edit|Write|MultiEdit",
+    "matcher": "Edit|Write",
     "hooks": [{"type": "command", "command": "~/.claude/hooks/chezmoi-guard.sh"}]
   }, {
     "matcher": "Bash",

@@ -49,7 +49,8 @@ case "$tool" in
     st="$(printf '%s' "$payload" | jq -r '.tool_input.subagent_type // ""')"
     [ "$st" = "fork" ] && exit 0
     m="$(printf '%s' "$payload" | jq -r '.tool_input.model // "세션 상속"')"
-    emit "dispatch Agent — model: ${m} · ${NUDGE}"
+    e="$(printf '%s' "$payload" | jq -r '.tool_input.effort // "기본"')"
+    emit "dispatch Agent — model: ${m} · effort: ${e} · ${NUDGE}"
     ;;
 esac
 exit 0
