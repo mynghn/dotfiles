@@ -14,6 +14,10 @@ Removes only what chezmoi itself put there and nobody changed since:
 - settings.json keys and the dispatch hook entry, if they hold chezmoi's value;
 - ~/.codex/config.toml lines the old modifier wrote, if they hold its value
   (memory settings excepted: memory stays on, as the user decided).
+- ~/AGENTS.md (moved to ~/.config/AGENTS.md): every block, or whole-file
+  version, byte-identical to one chezmoi wrote (AGENTS, built by
+  docs/features/0005-*/tools/gen-agents-manifest.py); the file goes once
+  nothing else is left in it.
 Anything that differs is left alone and becomes peripheral. Idempotent.
 """
 import json, os, re, shutil, hashlib
@@ -182,6 +186,83 @@ MANIFEST = json.loads(r'''
   ]
  }
 }''')
+AGENTS = json.loads(r'''
+{
+ "files": [
+  "2423a6075c6d171332ff0ad01ff740181705f2c642d675c5de9f07fa442c1829",
+  "41e874ed14783d4b9a0bdd0202e54503d90243811914ea209ee1280050575232",
+  "55642693cd0150d57ff62f41c89d993b8868d304ffe5acbc85b8e071a49290d9",
+  "693e25e3012510e1b56956c3ac1cd935f4e99b59dedcc3a5fafdeab62b8960ea",
+  "7225d95744a74a45278c36652be82652e7f7391ca5472b183aa0145e6e95afde",
+  "7daf2d2e59d9325b5574f64467044bb6fd4f7663c89a026729de114c54bb6ac1",
+  "7f925ccb8e0b19bcb73f40231fad549528fbca97ff1aeeccfbe79bf326d4185e",
+  "9e6ad09a35d84b1265581886ef9773e49b7304e198b8c758a4b6f8c94be7a48e",
+  "aa26966bebb88eca04df87c31fecae1db0ec0c00d2ee6138eddb92b6b75c02ee",
+  "b2804923074b40a7660effea3f956fcb0327376b37d5c1fb9deb2f9eea0f9930",
+  "c9c9d99746c16076c33c0974af30def9c449f18db55a31d00336e440afcd1e66",
+  "d405062eb3216bf99231b7a0590b3b518a52e42b1a469d002cbae212688c5b07",
+  "ddd82d47f1e496391c51008a3d6afdf05748421a1b2eb70bc8c9186ae3ad5db2",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "e5b4664f7cecd2d24c214ddee9f71d158033e034144b2c38c90afc4ab9200c04",
+  "f5439397974b8fb865d4b39b9edde302d8a4bd947bc10819f20d62d9a9b823fd",
+  "f850ea785f03fe3dea3ac025e395527b8785c9a8ae8a0b08a1c4a74ad3170d76",
+  "ff32be613b626930453b9441a7c08c96a74f00e9dfa0cbdf67c5091025820751"
+ ],
+ "blocks": [
+  "054209421427a15773766f7014a804b1ef2dbd7d503b47a856a0cd0c681611d8",
+  "07b12c78307c74b61cf2953290a1593d0019780c322843488f4fb3f116ce3562",
+  "0c352b53452f33a124cde5c18072e8e31fedf441e0b5e37361fa19fe7d931264",
+  "24b9fa07cead81a013f5ccc06a98f7240ff35b285a0296d48cd9ee21e3979b6c",
+  "2642e116548acb35da04a549163b7568ae7cf3403e53a0bcfe4b1a3f68e6a400",
+  "28e479b08dd04c26bb24d7711882f85fedae2f6a400a86a4380984bdbb588b2b",
+  "315093ab0f0ce34ba1b478c04aec7655d7beb4a9069a71eac62cad7366d6467d",
+  "320fa024d0a593a04f9ec40621c392e15b74f7ce95ab3a88440ce74534cfa930",
+  "3a274f4af27f33f3e26f94d3d474051c4c132e35064f3bcfd100fe13648e87e3",
+  "3cc1124009dc2bb8f80142f05e126dcef913df7e2e18405ea5c21e67eec28307",
+  "3fa278915eb9eb6ea1d479c07a86a407b5ff2b285a752d3d3b3662b679439b7d",
+  "4953e22743d2fc81d5b44883942f380e5e1d18b1553fc074a70731735364dab0",
+  "49599966558a92bef439a05e686c35ded012b2cadb1e2b0660bb42560d505962",
+  "4f575c6be34fb056b0d13c336b11ec68945b037f25a1f0bfc4faa6583207912a",
+  "5ffb479d1f975fec4de490de930afe3b9bc7212ab278def0ba04b1f6721542d0",
+  "680c2b60a9378e6219fb37cc4a31cfd5af7cbad3023abdfd73c16b5600846cb0",
+  "6d1296e9b590179f21400c79c5220a324dc92fe0730a71625bd3ca5905267280",
+  "6e6ba5fbf06907ce9c035993c183a9e257abccaab0ffc66cf18d6305c6895f89",
+  "71aecacb6a64905f08c01e6a9f70aab511bfbce6b812c36ae8a6850e792ad1f2",
+  "73d7e125fd5ecee2b62fa3bf50e078a82ae6d1b1666cfd1f8f9b516e94f57ac5",
+  "79fdf7291900387f0395511a1af48ee2ae2fc1ffd786cccb6f589418f8241f03",
+  "7e117bd474607742ffef7ef203ec81dee87d83118d3ff0f1b67d336ca36a2817",
+  "834688c2866d6f8e953a9df6c2811ddbf809a7cbc737dbcbf064d071f1424061",
+  "904d0e117b32a799ea72c8dd5bdba8bd27745cb5e03471a9c59c3f32d2075d63",
+  "9149f6e21020edaf6086b01007e3433105d3431e8038538309580da164622412",
+  "98606271ddb7f3a799005a372fa6ed590c656520cb83f8c377ff65d30c5f8b5e",
+  "99d5d81aebdbeffef94a156a158f3766e46ef286a23240173db999f11ff13263",
+  "9a18ac083540064c1ee20a46e3fa441a2df09eaa9955231a2d8f55101f6b5eab",
+  "9e55320a5b35952cd7eadf5174f030c0e01e78a6c4426e5c7b8f6975b9eee678",
+  "9f147dd41140b7980053d3260be02179d8aa33946882f63945e85d40f80afed5",
+  "9ff7c494d142b02ea2638c357f1a1545ca52b33760b57c12a0c0e833d5732f24",
+  "a2174b9d3d7abb8b43495526d5c45c28b537b3b4fdbab640a4ca9fa5e1150b05",
+  "ab8e87b2c9c25e98bc428555eea5c00d36af6210b6d5e4e0ddf319a52fa29386",
+  "aecd4938824b2ad32ec166caa3dfe5aaf29e8eece0aabb7c246072593c92323c",
+  "b6f7fdd9d59da5a3afb086fb827b0fd205d6aa4af951b75db0169c7e803928db",
+  "b83651817e0d963933815cdc21d08c8a726002ee0444e54406a268fbc6e09af8",
+  "ba2152ca7d3542a54a8f519388dd63a9a7c92f56583bc312e036248990a094df",
+  "bd6b9ee3db7661a8d727efe399026ce822909a9affdd63f00a3099fd8f2522ab",
+  "c462dc2c789bff8985ca44bda24d17ee2ffd4ef69a6a9865469d551f8cd33537",
+  "c5075b4ea2887291237231d781cb05b3c589585c4dbda73d1d9626f3fb16587c",
+  "c6a7461687c7cd8a8c4c0831271a6bb5deaaac12cc23c24c5e4b03e6b4fd662c",
+  "c7f393a25a2bf0374ca9ac11f3d1b0d9cf29a6774cfcad95f4076f96556c5d09",
+  "c8c0e58351863abefacedb4682a774d39dac823c9adfad5cf603a0f5afa77f8d",
+  "c918e90109fc08e23b42ee72a103928818e9e5c2ee085ad8d3c0e160a2267176",
+  "cedc8e8f2cddacbd0e689bc6f69e25f219fa0df7a9f933bd7b51849a99f6fb2a",
+  "d7509c5954d0bfb54f0b975e3aa137f1bdf97748a0f24c6fd209a8185d4268fe",
+  "de9d3f8c1071deb22b629ea7eeda647ca72e08fa1a06d462b860b5ee800dde8b",
+  "e4358a43be0e7eb11041074cdda430a501cf2b92ea3d9027cc8ea722a22c5968",
+  "e49304d67e1ddb180458bc8b491937b820b3991854ff5c8503af8c49340be7f8",
+  "e91dd4b8f917af917900a2e04c3a1d77346d81cc067edbd5cb95fceccca1f4e8",
+  "fc22b9d54819d5cdccbd8c76e937fb262543022553b0bead1fc01118135840e2"
+ ]
+}''')
+AGENTS_BLOCK = re.compile(r"^<([a-z_]+)>\n.*?^</\1>\n?", re.MULTILINE | re.DOTALL)
 LOCK_SKILLS = {  # name -> source chezmoi's lock pinned
     "grilling": "mattpocock/skills", "requesting-code-review": "obra/superpowers",
     "receiving-code-review": "obra/superpowers", "grammar-checker": "daleseo/korean-skills",
@@ -312,7 +393,34 @@ def release_codex():
     p.write_text(re.sub(r"\n{3,}", "\n\n", "".join(result)).lstrip("\n"))
 
 
+def release_agents_md():
+    p = HOME / "AGENTS.md"
+    if p.is_symlink() or not p.is_file():
+        return
+    text = p.read_text()
+    if hashlib.sha256(text.encode()).hexdigest() in AGENTS["files"]:
+        p.unlink(); log("rm AGENTS.md")
+        return
+    kept, pos, changed = [], 0, False
+    for m in AGENTS_BLOCK.finditer(text):
+        kept.append(text[pos:m.start()])
+        if hashlib.sha256(m.group(0).rstrip("\n").encode()).hexdigest() in AGENTS["blocks"]:
+            changed = True; log("AGENTS.md: released", m.group(1))
+        else:
+            kept.append(m.group(0))
+        pos = m.end()
+    kept.append(text[pos:])
+    if not changed:
+        return
+    rest = re.sub(r"\n{3,}", "\n\n", "".join(kept)).strip()
+    if rest:
+        p.write_text(rest + "\n")
+    else:
+        p.unlink(); log("rm AGENTS.md (nothing else left)")
+
+
 release_files()
 release_lock_skills()
 release_settings()
 release_codex()
+release_agents_md()

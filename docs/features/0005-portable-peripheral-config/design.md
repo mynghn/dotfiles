@@ -9,7 +9,7 @@ Status: built 2026-12-11. The working rules and recipes are in the repo [AGENTS.
 - **Releases are frozen.** `run_once_` scripts are keyed by content, so editing one re-runs it on every machine.
 - **jq/Python over chezmoi's `setValueAtPath`/`toPrettyJson`.** Those sort keys. Claude rewrites `settings.json` in its own order, so status would never settle.
 - **ID-marked regions over include lines (shell, ignore files).** A region works for any line-oriented format, including formats with no include mechanism, and keeps the whole picture in the one canonical file.
-- **`.chezmoiroot = home`.** A repo-level `AGENTS.md` would otherwise collide with the `modify_AGENTS.md` target `~/AGENTS.md`.
+- **`.chezmoiroot = home`.** Keeps repo-only files (this repo's `AGENTS.md`, `docs/`, `tests/`) out of the deployed tree.
 
 ## Owned today
 | Target | Owned | Mechanism |
@@ -21,19 +21,22 @@ Status: built 2026-12-11. The working rules and recipes are in the repo [AGENTS.
 | `~/.config/git/ignore` | `portable` region (the single global ignore file) | `region.py` |
 | `~/.gitconfig` | lfs filter; gh credential helper at `lookPath "gh"` (skipped without gh); `core.excludesfile` kept unset (deliberate permanent rule) | `git config --file` |
 | oh-my-zsh, zsh-autosuggestions, zsh-syntax-highlighting | Whole checkouts | chezmoi git-repo externals |
-| `~/AGENTS.md` | Owned tagged blocks (rewrite pending) | Python modifier |
+| `~/.config/AGENTS.md` | Owned tagged blocks at the head; other blocks pass through. `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` link here | Python modifier |
 
 ## Release 2026-12-11
 `run_once_before_20261211-release-retired-ownership.py` removes:
 - the 7 retired chezmoi skills and their links, plus the dispatch hook, hash-guarded against every historical version;
 - the 8 skills installed through the old lock, if the lock entry still names the source chezmoi pinned;
 - old settings keys, if they still hold chezmoi's value;
-- old Codex `config.toml` lines, value-guarded.
+- old Codex `config.toml` lines, value-guarded;
+- `~/AGENTS.md`: every block (or whole-file version) chezmoi ever wrote, hash-guarded; the file goes once nothing else is left.
 
 It keeps:
 - `[features] hooks = true`, which ZeroOps may rely on;
 - all memory settings: Codex memory defaults to off, and the user keeps memory on.
 
+## Global instructions
+The real file used to be `~/AGENTS.md`, with both tools' user-level paths linked to it. Claude Code also finds `~/AGENTS.md` by walking up from any project under `~` that has no `CLAUDE.md`, so it loaded twice. `~/.config/AGENTS.md` is off that walk; each tool reaches it once through its own link. Codex never walks above a git root, so it needs its link either way.
+
 ## Open
-- **Instruction double-load.** This session's opening context held the `AGENTS.md` text twice. Verify in a fresh session under `~` during the `AGENTS.md` rewrite.
 - **A missing enabled plugin on a machine:** it is unverified whether Claude installs it automatically or only warns.

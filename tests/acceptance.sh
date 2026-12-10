@@ -85,6 +85,13 @@ modifier_cases "t3 settings.json" "$t3" "$T/t3.json" \
 check "t3: no gh token passes through" "env PATH=/usr/bin:/bin sh $SRC/private_dot_t3/private_userdata/modify_private_settings.json < $T/p | cmp -s - $T/p"
 check "t3: no settings file yet stays empty" "test -z \"\$($t3 < /dev/null)\""
 
+# --- ~/.config/AGENTS.md (global agent instructions) ------------------------
+python3 "$SRC/dot_config/modify_AGENTS.md" < /dev/null > "$T/agents.md"
+modifier_cases "global AGENTS.md" "python3 $SRC/dot_config/modify_AGENTS.md" "$T/agents.md" \
+  "cat - <(printf '\n<mine>\nlocal rule\n</mine>\n')" \
+  "sed 's/keep it brief/be verbose/'" \
+  "grep -q 'keep it brief' " "grep -q '^local rule' "
+
 # --- one-time release (synthetic old-machine fixture) ------------------------
 echo "release (run_once_before_20261211)"
 H="$T/home"; mkdir -p "$H/.claude/hooks" "$H/.agents/skills/grill-me" "$H/.agents/skills/code-review-mp" "$H/.codex"
@@ -93,14 +100,22 @@ git -C "$REPO" show 3f8f7b8:dot_agents/skills/grill-me/SKILL.md > "$H/.agents/sk
 git -C "$REPO" show 1aab978^:dot_claude/hooks/executable_dispatch-model-choice.sh > "$H/.claude/hooks/dispatch-model-choice.sh"
 printf '{"alwaysThinkingEnabled": true, "permissionMode": "plan"}\n' > "$H/.claude/settings.json"
 printf '# chezmoi-managed: portable Codex defaults\napprovals_reviewer = "user"\n\n[features]\nhooks = true\nmemories = true\n\n[tui]\nstatus_line_use_colors = true\n' > "$H/.codex/config.toml"
+printf '<mine>\nlocal rule\n</mine>\n' | python3 <(git -C "$REPO" show 43b6904^:modify_AGENTS.md) > "$H/AGENTS.md"
 HOME="$H" python3 "$SRC/run_once_before_20261211-release-retired-ownership.py" >/dev/null
 check "unchanged chezmoi file is removed" "test ! -e $H/.agents/skills/grill-me"
 check "user-edited file is kept" "test -f $H/.agents/skills/code-review-mp/SKILL.md"
 check "retired hook is removed" "test ! -e $H/.claude/hooks/dispatch-model-choice.sh"
 check "settings: chezmoi value released, user value kept" "jq -e '(has(\"alwaysThinkingEnabled\")|not) and .permissionMode==\"plan\"' $H/.claude/settings.json"
 check "codex: owned lines released, user value + hooks + memory kept" "! grep -q 'chezmoi-managed\|status_line_use_colors\|^\[tui\]' $H/.codex/config.toml && grep -q 'approvals_reviewer = \"user\"' $H/.codex/config.toml && grep -q 'hooks = true' $H/.codex/config.toml && grep -q 'memories = true' $H/.codex/config.toml"
+check "AGENTS.md: chezmoi blocks released, machine block kept" "! grep -q '<operating_frame>' $H/AGENTS.md && grep -q '^local rule' $H/AGENTS.md"
 cp -R "$H" "$T/home2"; HOME="$H" python3 "$SRC/run_once_before_20261211-release-retired-ownership.py" >/dev/null
 check "second run is a no-op" "diff -r $H $T/home2"
+H3="$T/home3"; mkdir -p "$H3"; git -C "$REPO" show c874f37^:AGENTS.md > "$H3/AGENTS.md"
+HOME="$H3" python3 "$SRC/run_once_before_20261211-release-retired-ownership.py" >/dev/null
+check "AGENTS.md: old whole-file version is removed" "test ! -e $H3/AGENTS.md"
+python3 <(git -C "$REPO" show 43b6904^:modify_AGENTS.md) < /dev/null > "$H3/AGENTS.md"
+HOME="$H3" python3 "$SRC/run_once_before_20261211-release-retired-ownership.py" >/dev/null
+check "AGENTS.md: removed when only chezmoi blocks were in it" "test ! -e $H3/AGENTS.md"
 
 # --- end-to-end chezmoi apply in a throwaway HOME ----------------------------
 echo "end-to-end apply"
@@ -108,6 +123,7 @@ E="$T/e2e"; mkdir -p "$E/bin"; printf '#!/bin/sh\nexit 0\n' > "$E/bin/npx"; chmo
 printf 'export MINE=1\n' > "$E/.zshrc"
 cz(){ HOME="$E" PATH="$E/bin:$PATH" chezmoi --source "$REPO" --exclude=externals --no-tty "$@" < /dev/null; }
 check "first apply succeeds without prompting" "cz apply"
+check "global instructions linked for Claude and Codex" "test \"\$(readlink $E/.claude/CLAUDE.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.codex/AGENTS.md)\" = ../.config/AGENTS.md && grep -q '^<premises_and_facts>' $E/.config/AGENTS.md"
 jq '.statusLine.command="x" | .advisorModel="opus" | .spinnerTipsEnabled=false' "$E/.claude/settings.json" > "$T/s" && mv "$T/s" "$E/.claude/settings.json"
 echo 'export MORE=2' >> "$E/.zshrc"
 check "re-apply after owned + peripheral edits succeeds" "cz apply"

@@ -30,7 +30,7 @@ The oh-my-zsh custom plugins (`zsh-syntax-highlighting`, `zsh-autosuggestions`, 
 | File | Portable (owned) | Peripheral | Stale |
 |---|---|---|---|
 | `~/.claude/settings.json` | `statusLine`; own hooks (chezmoi-guard, gh-comment-attribution); sync flags; `allowedMcpServers` entries (chezmoi's 7 unioned with the machine's); `enabledPlugins` github | `env` (ZeroOps), `advisorModel`, php/kotlin LSP plugins, socar-marketplace and its plugins | Disabled entries for slack/atlassian/bigquery/dducks plugins (uninstall them) |
-| `~/.claude/CLAUDE.md` (link), `statusline.sh`, `hooks/*.sh` | Whole | — | — |
+| `~/.claude/CLAUDE.md` (link to `~/.config/AGENTS.md`), `statusline.sh`, `hooks/*.sh` | Whole | — | — |
 | `~/.claude/keybindings.json` | — | — | The only binding is for Orca, so delete it |
 | `~/.claude.json` | — | Whole (app state, project trust, sign-in, usage counters) | 5 `.claude.json.backup.*` files |
 | `~/.claude/settings.json.bak*` | — | — | Stale. They contain the old telemetry token. |
@@ -38,7 +38,7 @@ The oh-my-zsh custom plugins (`zsh-syntax-highlighting`, `zsh-autosuggestions`, 
 ## Codex
 | File | Portable | Peripheral |
 |---|---|---|
-| `~/.codex/AGENTS.md` (link) | Whole | — |
+| `~/.codex/AGENTS.md` (link to `~/.config/AGENTS.md`) | Whole | — |
 | `~/.codex/config.toml` | Nothing (defaults) | Whole (trust entries, ZeroOps block, app-written settings) |
 | `~/.codex/memories/` | — | Whole |
 
