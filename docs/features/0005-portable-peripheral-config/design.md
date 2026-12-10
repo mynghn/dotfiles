@@ -1,41 +1,51 @@
 # Portable vs peripheral config in one file — design proposal
 
-Status: proposal, awaiting decisions (bottom). Branch: `feat/portable-peripheral-config`.
+Status: proposal, under review. Branch: `feat/portable-peripheral-config`.
+
+## Scope
+chezmoi cares only about what chezmoi owns. Peripheral parts, whether app-written, installer-written or device-specific (ZeroOps, socar-marketplace, Codex trust entries, tokens), are managed on their own. chezmoi never reads, writes or complains about them.
 
 ## Rule
-Each managed file declares what chezmoi owns by **structural address**, never by exact text:
-a JSON key path, a tagged Markdown block name, a skill name, or the presence of one include line.
-Every address is in one of three states:
+Each managed file declares what chezmoi owns by **structural address**, never by exact text: a JSON key path, a tagged Markdown block name, a skill name, or the presence of one include line.
 
-- **set**: chezmoi restores it on apply.
-- **removed** (tombstone): chezmoi deletes it on apply. This is how a retirement reaches other machines.
-- **untouched**: peripheral. It is never rewritten, and changing it keeps `chezmoi status` silent.
+- **Owned:** chezmoi restores it on every apply.
+- **Unowned:** never rewritten, and changing it keeps `chezmoi status` silent.
 
 Extend the two modifiers that already follow this rule, `modify_settings.json` (jq key paths) and `modify_AGENTS.md` (tagged blocks). Don't build a framework.
 
-## Per file
-| File | Address | Set | Removed | Untouched (peripheral) |
-|---|---|---|---|---|
-| `~/.claude/settings.json` | jq key path | statusLine, own hooks, sync flags, allowedMcpServers, per-plugin `enabledPlugins` keys (github, LSPs) | Old overrides (`alwaysThinkingEnabled`, `permissionMode`, `includeGitInstructions`, `effortLevel`, `modelSettings`), Orca hooks, compound-engineering/figma plugin keys | `env` (ZeroOps), `advisorModel`, socar plugins and marketplace, anything else |
-| `~/AGENTS.md` | `<tag>` block name | Owned blocks | Metacognition blocks (retired), any block in a `RETIRED` list. This replaces today's "delete it by hand on each machine". | Unknown blocks |
-| `~/.agents/.skill-lock.json` | skill name | archify, find-skills | Retired skills | Entries other tools add |
-| `~/.zshrc`, `~/.zshenv` | One include line, found by regex on the path, anywhere in the file | `source ~/.config/zsh/portable-{rc,env}.zsh`, appended if missing | — | Every other line, including installer appends and tokens |
-| `~/.codex/config.toml` | — | Nothing (Codex runs on defaults) | — | Whole file. If tables are owned later, use line surgery, never parse-and-reserialise, because ZeroOps finds its block by comment markers. |
+## Retiring ownership ≠ enforcing absence
+When chezmoi stops owning an address, it must clean up its old value once on each machine, then let the address become peripheral.
 
-The portable shell content lives in chezmoi-owned files under `~/.config/zsh/`. Tokens in those files are fetched at startup (`$(gh auth token)`), never stored as literals.
+- **One-time release (`run_once_` script):** removes values chezmoi itself used to set. After that, a user's own `/config` choice for the same key survives. A permanent tombstone would delete that choice forever.
+  - **Frozen once shipped:** `run_once_` is keyed by content, so an edit re-runs the script everywhere. Each new release gets a new script.
+  - **Value-guarded:** a key is removed only if it still holds exactly the value chezmoi set. For example, the old Codex modifier wrote `approvals_reviewer = "auto_review"`, while this machine had `"user"`, which was the user's own choice.
+- **Permanent absence (`.chezmoiremove`, or a modifier rule):** only for things that must never exist, such as retired skills and retired hooks.
 
-## Per-machine differences
-One data key, `machine_class = personal | work`, set once per machine through `promptStringOnce` in `.chezmoi.toml.tmpl`. Ownership can depend on it. For example, socar-marketplace stays untouched on work machines and can be tombstoned on personal ones.
+### Release list (values chezmoi set before 2026-12-11)
+| File | Released addresses |
+|---|---|
+| `~/.claude/settings.json` | `alwaysThinkingEnabled`, `permissionMode`, `includeGitInstructions`. The dispatch hook entry is already dropped by the modifier's own-hooks rule. |
+| `~/.codex/config.toml` (formerly `modify_private_config.toml`) | The `# chezmoi-managed: portable Codex defaults` comment, `approvals_reviewer`; `[features] hooks, memories`; `[desktop] show-context-window-usage, enabled-reasoning-efforts`; `[memories] generate_memories, use_memories`; `[tui] status_line, status_line_use_colors`. This list was checked against the full old modifier. Removal is line-based and value-guarded, and it skips anything between ZeroOps markers, tolerating an unpaired marker (this machine had `END` without `BEGIN`). **`[features] hooks = true` is kept:** ZeroOps adds its own copy only when no `[features]` table exists, so elsewhere its hooks may depend on chezmoi's line. Tables left empty are dropped. A `.bak` copy is kept. |
 
-## Other machines (one-time)
-Commit `8ca3866` stopped setting several keys but tombstones nothing. The reset on this machine ran from a temp script that is not in the repo. Other machines therefore still have the old settings, Orca hooks, compound-engineering and the old Codex `config.toml`. Fix with tombstones (above) plus an optional `run_once_` migration that parks, not deletes, what tombstones can't express, such as whole files.
-
-## Instruction double-load (verify)
-This session's opening context held the `AGENTS.md` text twice: once from `~/.claude/CLAUDE.md` (a symlink) and once from `~/AGENTS.md`, found by walking up from a working folder under `~`. That contradicts the documented deduplication on 2.1.341. If a fresh session under `~` shows the same, move the real file off the walk path (for example `~/.config/agents/AGENTS.md`) and point both global links there.
+## Per file (steady state)
+| File | Owned address |
+|---|---|
+| `~/.claude/settings.json` | statusLine, own hooks (entries pointing at `~/.claude/hooks/`), sync flags, `enabledPlugins["github@claude-plugins-official"]`. **`allowedMcpServers` is owned as a whole array:** it is a deliberate allowlist, so a device-added server stays blocked until it is listed here. If per-device servers are wanted, it becomes owned-entries-plus-union instead (open). Everything else is peripheral: env/ZeroOps, other plugins, marketplaces, advisorModel. |
+| `~/AGENTS.md` | Owned tagged blocks. The Metacognition blocks were never chezmoi-owned, so the user removes them by hand during the rewrite. A permanent rule would fight the planned Metacognition rebuild. Where the file lives depends on the double-load check below. |
+| `~/.agents/.skill-lock.json` | A modifier owns the archify and find-skills entries by name and removes retired names. The reason is skills installed ad hoc through `find-skills`. (The earlier apply prompt was only a file-mode difference left by the reset.) `run_after_npx-skills.sh` installs **owned names only**. Otherwise a retired skill would be removed by `.chezmoiremove` and reinstalled on every apply. |
+| `~/.zshrc`, `~/.zshenv` | **Open: include line vs in-file region.** With an include line, an uncommented `source …/portable-{rc,env}.zsh` line is detected by regex (a commented-out copy doesn't count). It is inserted at a defined point, because order matters in `.zshrc`. The portable content lives in chezmoi-owned files with no literal secrets. |
+| `~/.codex/config.toml` | Nothing after the one-time release. |
 
 ## Acceptance (scripted, non-interactive, per file)
 1. Change a peripheral part: `chezmoi status` stays silent and `chezmoi apply` does not prompt.
 2. Change an owned part: apply restores it, and the rest of the file is byte-identical.
-3. Plant a tombstoned address: apply removes it.
+3. Release: the first apply removes the released values. A later user-set value survives the next apply.
+4. A peripheral and an owned part both change before one apply. The owned part is restored and the peripheral part is kept.
 
-Dependencies: `jq` and `python3` on every machine. chezmoi's `setValueAtPath`/`toPrettyJson` were rejected for JSON because they sort keys, and Claude rewrites the file in its own order, so status would never settle.
+Tests run with `HOME` pointed at a temp directory and `--exclude=scripts`, so they never touch the real home or call npx.
+
+Dependencies: `jq`, `python3` and `awk` on every machine. chezmoi's `setValueAtPath`/`toPrettyJson` were rejected because they sort keys, and Claude rewrites the file in its own order, so status would never settle.
+
+## Open, to verify
+- Instruction double-load. This session's opening context held the `AGENTS.md` text twice: once from the `~/.claude/CLAUDE.md` symlink and once from `~/AGENTS.md`, found by walking up from a working folder under `~`. If a fresh session under `~` shows the same, move the real file off the walk path and point both global links at it.
+- Whether Claude auto-installs an enabled plugin that is missing on a machine, or only warns.
