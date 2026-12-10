@@ -1,74 +1,65 @@
 #!/bin/sh
+# Partially manage ~/.claude/settings.json (see docs/features/0005-*/design.md).
+#
+# Owned (overwritten every apply): statusLine, the two claude.ai sync switches,
+# enabledPlugins["github@claude-plugins-official"], chezmoi's hook entries (the
+# entries whose command is one of chezmoi's own hook scripts), and chezmoi's
+# allowedMcpServers entries. Everything else is peripheral and passes through:
+# a machine's own plugins, marketplaces, hooks, allowlist entries, ZeroOps env.
+#
+# If the owned parts already hold their values, the input is emitted byte for
+# byte, so a peripheral change never shows up as chezmoi drift.
+set -eu
 
-
-# Mirror the live file's trailing-newline shape instead of forcing one. jq always
-# appends a newline and Claude Code rewrites this file with EITHER shape, so any
-# fixed choice here shows up as perpetual 1-byte cosmetic drift in chezmoi
-# status. The X sentinel is needed because $(cat) alone strips trailing newlines,
-# which is exactly the fact being preserved.
 raw=$(cat; printf X)
 input=${raw%X}
-
-NL='
-'
-case "$input" in
-  *"$NL") trailing_newline=1 ;;
-  *)      trailing_newline=0 ;;
-esac
-
-# Blank or whitespace-only input (fresh machine) is not valid JSON for jq.
 case "$input" in
   *[![:space:]]*) ;;
   *) input='{}' ;;
 esac
 
-settings=$(printf '%s' "$input" | jq '
-  .statusLine = {
-    "type": "command",
-    "command": "~/.claude/statusline.sh"
-  } |
-  .allowedMcpServers = [
-    {
-      "serverUrl": "https://mcp.datadoghq.com/v1/mcp"
-    },
-    {
-      "serverUrl": "https://mcp.atlassian.com/v2/mcp"
-    },
-    {
-      "serverUrl": "https://drivemcp.googleapis.com/mcp/v1"
-    },
-    {
-      "serverUrl": "https://gmailmcp.googleapis.com/mcp/v1"
-    },
-    {
-      "serverUrl": "https://mcp.slack.com/mcp"
-    },
-    {
-      "serverUrl": "https://api.githubcopilot.com/mcp/"
-    },
-    {
-      "serverName": "chrome-devtools"
-    }
-  ] |
-  .syncClaudeAiSkills = false |
-  .syncClaudeAiPlugins = false |
-  .hooks.PreToolUse = ([{
-    "matcher": "Edit|Write",
-    "hooks": [{"type": "command", "command": "~/.claude/hooks/chezmoi-guard.sh"}]
-  }, {
-    "matcher": "Bash",
-    "hooks": [{"type": "command", "command": "~/.claude/hooks/gh-comment-attribution.sh", "if": "Bash(gh *)", "statusMessage": "Checking GitHub comment attribution..."}]
-  }, {
-    "matcher": "mcp__plugin_github_github__(add_issue_comment|add_comment_to_pending_review|add_reply_to_pull_request_comment|pull_request_review_write)",
-    "hooks": [{"type": "command", "command": "~/.claude/hooks/gh-comment-attribution.sh", "statusMessage": "Checking GitHub comment attribution..."}]
-  }] + [
-    (.hooks.PreToolUse // [])[]
-    | select([(.hooks // [])[] | .command // "" | contains(".claude/hooks/")] | any | not)
-  ])
-')
+own='
+def owned_hooks: [
+  {"matcher": "Edit|Write",
+   "hooks": [{"type": "command", "command": "~/.claude/hooks/chezmoi-guard.sh"}]},
+  {"matcher": "Bash",
+   "hooks": [{"type": "command", "command": "~/.claude/hooks/gh-comment-attribution.sh", "if": "Bash(gh *)", "statusMessage": "Checking GitHub comment attribution..."}]},
+  {"matcher": "mcp__plugin_github_github__(add_issue_comment|add_comment_to_pending_review|add_reply_to_pull_request_comment|pull_request_review_write)",
+   "hooks": [{"type": "command", "command": "~/.claude/hooks/gh-comment-attribution.sh", "statusMessage": "Checking GitHub comment attribution..."}]}
+];
+def owned_commands: [owned_hooks[].hooks[].command] | unique;
+def owned_servers: [
+  {"serverUrl": "https://mcp.datadoghq.com/v1/mcp"},
+  {"serverUrl": "https://mcp.atlassian.com/v2/mcp"},
+  {"serverUrl": "https://drivemcp.googleapis.com/mcp/v1"},
+  {"serverUrl": "https://gmailmcp.googleapis.com/mcp/v1"},
+  {"serverUrl": "https://mcp.slack.com/mcp"},
+  {"serverUrl": "https://api.githubcopilot.com/mcp/"},
+  {"serverName": "chrome-devtools"}
+];
+def own:
+  .statusLine = {"type": "command", "command": "~/.claude/statusline.sh"}
+  | .syncClaudeAiSkills = false
+  | .syncClaudeAiPlugins = false
+  | .enabledPlugins["github@claude-plugins-official"] = true
+  | (.allowedMcpServers // []) as $have
+  | .allowedMcpServers = $have + [owned_servers[] | select(IN($have[]) | not)]
+  | owned_commands as $cmds
+  | .hooks.PreToolUse = owned_hooks + [
+      (.hooks.PreToolUse // [])[]
+      | select([(.hooks // [])[] | .command // "" | IN($cmds[])] | any | not)
+    ];
+'
 
-if [ "$trailing_newline" = 1 ]; then
-  printf '%s\n' "$settings"
-else
-  printf '%s' "$settings"
+if printf '%s' "$input" | jq -e "$own . == own" >/dev/null; then
+  printf '%s' "$input"
+  exit 0
 fi
+
+# Repair: reserialise, mirroring the input's trailing-newline shape.
+out=$(printf '%s' "$input" | jq "$own own")
+case "$input" in
+  *'
+') printf '%s\n' "$out" ;;
+  *) printf '%s' "$out" ;;
+esac
