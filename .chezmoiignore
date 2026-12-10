@@ -3,3 +3,6 @@
 # without this, chezmoi reads them as source state and applies them to ~/docs.
 docs
 docs/**
+
+# Python bytecode from local test runs of run_ scripts.
+**/__pycache__
