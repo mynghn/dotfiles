@@ -31,10 +31,10 @@ modifier_cases() { # $1=name $2=runner $3=conforming file $4=peripheral-edit cmd
 # --- ~/.claude/settings.json ------------------------------------------------
 sh "$SRC/dot_claude/modify_settings.json" < /dev/null > "$T/claude.json"
 modifier_cases "claude settings.json" "sh $SRC/dot_claude/modify_settings.json" "$T/claude.json" \
-  "jq '.advisorModel=\"opus\" | .allowedMcpServers += [{\"serverName\":\"local\"}] | .hooks.PreToolUse += [{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"~/.claude/hooks/mine.sh\"}]}]'" \
-  "jq '.statusLine.command=\"x\" | .enabledPlugins[\"github@claude-plugins-official\"]=false'" \
-  "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .enabledPlugins[\"github@claude-plugins-official\"]==true'" \
-  "jq -e '.advisorModel==\"opus\" and (.allowedMcpServers|length)==8 and (.hooks.PreToolUse|length)==4'"
+  "jq '.spinnerTipsEnabled=false | .allowedMcpServers += [{\"serverName\":\"local\"}] | .hooks.PreToolUse += [{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"~/.claude/hooks/mine.sh\"}]}]'" \
+  "jq '.statusLine.command=\"x\" | .advisorModel=\"opus\" | .enabledPlugins[\"github@claude-plugins-official\"]=false'" \
+  "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .enabledPlugins[\"github@claude-plugins-official\"]==true'" \
+  "jq -e '.spinnerTipsEnabled==false and (.allowedMcpServers|map(select(.serverName==\"local\"))|length)==1 and (.hooks.PreToolUse|length)==4'"
 
 # --- ~/.config/zed/settings.json (JSONC) --------------------------------------
 python3 "$SRC/dot_config/zed/modify_settings.json" < /dev/null > "$T/zed.json"
@@ -108,10 +108,10 @@ E="$T/e2e"; mkdir -p "$E/bin"; printf '#!/bin/sh\nexit 0\n' > "$E/bin/npx"; chmo
 printf 'export MINE=1\n' > "$E/.zshrc"
 cz(){ HOME="$E" PATH="$E/bin:$PATH" chezmoi --source "$REPO" --exclude=externals --no-tty "$@" < /dev/null; }
 check "first apply succeeds without prompting" "cz apply"
-jq '.statusLine.command="x" | .advisorModel="opus"' "$E/.claude/settings.json" > "$T/s" && mv "$T/s" "$E/.claude/settings.json"
+jq '.statusLine.command="x" | .advisorModel="opus" | .spinnerTipsEnabled=false' "$E/.claude/settings.json" > "$T/s" && mv "$T/s" "$E/.claude/settings.json"
 echo 'export MORE=2' >> "$E/.zshrc"
 check "re-apply after owned + peripheral edits succeeds" "cz apply"
-check "owned value restored" "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"opus\"' $E/.claude/settings.json"
+check "owned value restored" "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .spinnerTipsEnabled==false' $E/.claude/settings.json"
 check "peripheral shell lines kept" "grep -q '^export MINE=1' $E/.zshrc && grep -q '^export MORE=2' $E/.zshrc"
 check "status is clean apart from run scripts" "test -z \"\$(cz status | grep -v '^ R ')\""
 

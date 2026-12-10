@@ -35,12 +35,15 @@ def owned_servers: [
   {"serverUrl": "https://gmailmcp.googleapis.com/mcp/v1"},
   {"serverUrl": "https://mcp.slack.com/mcp"},
   {"serverUrl": "https://api.githubcopilot.com/mcp/"},
-  {"serverName": "chrome-devtools"}
+  {"serverName": "chrome-devtools"},
+  {"serverUrl": "http://127.0.0.1:*/mcp"}
 ];
 def own:
   .statusLine = {"type": "command", "command": "~/.claude/statusline.sh"}
   | .syncClaudeAiSkills = false
   | .syncClaudeAiPlugins = false
+  | .advisorModel = "fable"
+  | .autoUpdatesChannel = "stable"
   | .enabledPlugins["github@claude-plugins-official"] = true
   | (.allowedMcpServers // []) as $have
   | .allowedMcpServers = $have + [owned_servers[] | select(IN($have[]) | not)]
