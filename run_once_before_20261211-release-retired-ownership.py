@@ -12,7 +12,8 @@ Removes only what chezmoi itself put there and nobody changed since:
 - Skills CLI skills installed from chezmoi's old lock, if the lock entry still
   names the source chezmoi pinned;
 - settings.json keys and the dispatch hook entry, if they hold chezmoi's value;
-- ~/.codex/config.toml lines the old modifier wrote, if they hold its value.
+- ~/.codex/config.toml lines the old modifier wrote, if they hold its value
+  (memory settings excepted: memory stays on, as the user decided).
 Anything that differs is left alone and becomes peripheral. Idempotent.
 """
 import json, os, re, shutil, hashlib
@@ -192,11 +193,8 @@ SETTINGS_KEYS = {"alwaysThinkingEnabled": True, "includeGitInstructions": False,
 DISPATCH = "~/.claude/hooks/dispatch-model-choice.sh"
 CODEX = {  # (table or "" for root, key) -> value chezmoi wrote
     ("", "approvals_reviewer"): ["auto_review"],
-    ("features", "memories"): True,
     ("desktop", "show-context-window-usage"): True,
     ("desktop", "enabled-reasoning-efforts"): ["low", "medium", "high", "xhigh", "ultra", "persistent", "max"],
-    ("memories", "generate_memories"): True,
-    ("memories", "use_memories"): True,
     ("tui", "status_line"): ["model-with-reasoning", "approval-mode", "current-dir", "git-branch",
                               "context-remaining", "context-window-size", "used-tokens",
                               "total-input-tokens", "total-output-tokens", "five-hour-limit",
@@ -307,7 +305,7 @@ def release_codex():
     for b in blocks:
         head = re.match(r"^\s*\[([^\]]+)\]", b)
         body = b.split("\n", 1)[1] if "\n" in b else ""
-        if head and head.group(1).strip() in {"features", "desktop", "memories", "tui"} and not body.strip():
+        if head and head.group(1).strip() in {"features", "desktop", "tui"} and not body.strip():
             continue
         result.append(b)
     shutil.copy2(p, p.with_name("config.toml.bak-release-20261211"))
