@@ -1,0 +1,5 @@
+#!/usr/bin/env python3
+# Owns one region of ~/.zshrc; the rest of the file is peripheral.
+# Region content: .chezmoitemplates/zshrc-portable.zsh. See docs/features/0005-*/design.md.
+{{ template "region.py" . }}
+own_region("portable", {{ includeTemplate "zshrc-portable.zsh" . | toJson }}, placement="top")

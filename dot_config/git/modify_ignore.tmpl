@@ -1,0 +1,5 @@
+#!/usr/bin/env python3
+# Owns one region of ~/.config/git/ignore, the single global ignore file; the
+# rest is peripheral. Content: .chezmoitemplates/git-ignore-portable.
+{{ template "region.py" . }}
+own_region("portable", {{ includeTemplate "git-ignore-portable" . | toJson }}, placement="top")
