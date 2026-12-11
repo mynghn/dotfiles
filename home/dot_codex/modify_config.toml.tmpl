@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Partially manage ~/.codex/config.toml (see docs/features/0005-*/design.md).
 
-Owned, by parsed key path (never by text): `plugins._default.enabled = false`,
-`plugins."<id>".enabled = true` for the plugins in .chezmoidata/plugins.json,
-and `source_type`/`source` of their git marketplaces. Everything else passes
+Owned, by parsed key path (never by text): `plugins._default.enabled = false`
+and `apps._default.enabled = false`, `enabled = true` for the always-on plugins
+and account apps (connector IDs) in .chezmoidata/plugins.json, and
+`source_type`/`source` of their git marketplaces. Plugin switches cover plugin
+bundles (skills, MCP servers); app switches decide which ChatGPT account apps
+reach the model. A trusted repo's .codex/config.toml can turn more on. Everything else passes
 through: other keys in the same tables, trust entries, app settings, and the
 ZeroOps block.
 
@@ -28,6 +31,9 @@ BEGIN, END = "# ZEROOPS-BEGIN", "# ZEROOPS-END"
 OWNED = {("plugins", "_default"): {"enabled": False}}
 for plugin_id in DATA["on"]:
     OWNED[("plugins", plugin_id)] = {"enabled": True}
+OWNED[("apps", "_default")] = {"enabled": False}
+for app_id in DATA["apps"]:
+    OWNED[("apps", app_id)] = {"enabled": True}
 for name, url in DATA["marketplaces"].items():
     OWNED[("marketplaces", name)] = {"source_type": "git", "source": url}
 
@@ -124,7 +130,9 @@ def repair(lines, doc):
         if not rows:
             if lookup(doc, path) is not None:
                 fail(f"{'.'.join(path)} is set without its own [table] header")
-            header = "[" + ".".join(key_text(k) for k in path) + "]\n"
+            label = DATA["apps"].get(path[1]) if path[0] == "apps" else None
+            header = "[" + ".".join(key_text(k) for k in path) + "]" \
+                + (f"  # {label}" if label else "") + "\n"
             moved.append(set_keys([header], values))
             continue
         start, stop = table_span(lines, rows[0])

@@ -65,7 +65,17 @@ modifier_cases "codex config.toml" "$cfg" "$T/cfg.toml" \
   "sed -e 's/^enabled = false/enabled = true/' -e 's/^source_type = \"git\"/source_type = \"local\"/'" \
   "toml 'd[\"plugins\"][\"_default\"][\"enabled\"] is False and d[\"marketplaces\"][\"socar-marketplace\"][\"source_type\"]==\"git\"'" \
   "toml 'd[\"model\"]==\"gpt\" and d[\"plugins\"][\"_default\"][\"note\"]==\"mine\" and d[\"otel\"][\"exporter\"][\"token\"]==\"FAKE\"'"
-check "missing config gets the owned tables" "$cfg < /dev/null > $T/cfg-new && toml 'd[\"plugins\"][\"github@openai-curated-remote\"][\"enabled\"] is True' $T/cfg-new"
+check "missing config gets the owned tables" "$cfg < /dev/null > $T/cfg-new && toml 'd[\"plugins\"][\"github@openai-curated-remote\"][\"enabled\"] is True and d[\"apps\"][\"_default\"][\"enabled\"] is False and d[\"apps\"][\"connector_76869538009648d5b282a4bb21c3d157\"][\"enabled\"] is True' $T/cfg-new"
+python3 - "$T/cfg.toml" > "$T/cfg-app" <<'PY'
+import sys
+lines = open(sys.argv[1]).read().split("\n")
+at = next(i for i, l in enumerate(lines) if l.replace('"', '').startswith('[apps.connector_76869538009648d5b282a4bb21c3d157]'))
+lines[at + 1] = "enabled = false"
+print("\n".join(lines) + '\n[apps."asdk_app_datadog"]\nenabled = true')
+PY
+$cfg < "$T/cfg-app" > "$T/cfg-app2"
+check "an owned app switched off is turned back on" "toml 'd[\"apps\"][\"connector_76869538009648d5b282a4bb21c3d157\"][\"enabled\"] is True' $T/cfg-app2 && ! toml 'd[\"apps\"][\"connector_76869538009648d5b282a4bb21c3d157\"][\"enabled\"] is True' $T/cfg-app"
+check "an app turned on outside the allowlist is kept" "toml 'd[\"apps\"][\"asdk_app_datadog\"][\"enabled\"] is True' $T/cfg-app2"
 check "unparseable config fails loudly" "! printf '[a]\nx = 1\n[a]\n' | $cfg"
 check "unpaired ZeroOps marker fails loudly" "! printf '# ZEROOPS-BEGIN\n[otel]\n' | $cfg"
 

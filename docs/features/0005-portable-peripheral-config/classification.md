@@ -39,7 +39,7 @@ The oh-my-zsh custom plugins (`zsh-syntax-highlighting`, `zsh-autosuggestions`, 
 | File | Portable | Peripheral |
 |---|---|---|
 | `~/.codex/AGENTS.md` (link to `~/.config/AGENTS.md`) | Whole | — |
-| `~/.codex/config.toml` | Plugin switches (`_default` off; github, slack, google-drive, atlassian-rovo, dducks on) and the socar marketplace source | Everything else (trust entries, ZeroOps block, app-written settings, other plugin tables) |
+| `~/.codex/config.toml` | Plugin switches (`_default` off; github, slack, google-drive, atlassian-rovo, dducks on), account-app switches (`_default` off; GitHub, Slack, Google Drive, Atlassian on; Datadog and Data go per project) and the socar marketplace source | Everything else (trust entries, ZeroOps block, app-written settings, other plugin tables) |
 | `~/.codex/memories/` | — | Whole |
 
 ## Skills

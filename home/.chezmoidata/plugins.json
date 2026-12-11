@@ -2,7 +2,12 @@
   "plugins": {
     "claude": {
       "marketplaces": {
-        "socar-marketplace": {"source": {"source": "github", "repo": "socar-inc/socar-marketplace"}}
+        "socar-marketplace": {
+          "source": {
+            "source": "github",
+            "repo": "socar-inc/socar-marketplace"
+          }
+        }
       },
       "on": [
         "github@claude-plugins-official",
@@ -26,7 +31,13 @@
         "google-drive@openai-curated-remote",
         "atlassian-rovo@openai-curated-remote",
         "dducks@socar-marketplace"
-      ]
+      ],
+      "apps": {
+        "connector_76869538009648d5b282a4bb21c3d157": "GitHub",
+        "asdk_app_69a1d78e929881919bba0dbda1f6436d": "Slack",
+        "connector_5f3c8c41a1e54ad7a76272c89e2554fa": "Google Drive",
+        "connector_692de805e3ec8191834719067174a384": "Atlassian Rovo"
+      }
     }
   }
 }
