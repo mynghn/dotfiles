@@ -2,10 +2,12 @@
 # Partially manage ~/.claude/settings.json (see docs/features/0005-*/design.md).
 #
 # Owned (overwritten every apply): statusLine, the two claude.ai sync switches,
-# enabledPlugins["github@claude-plugins-official"], chezmoi's hook entries (the
-# entries whose command is one of chezmoi's own hook scripts), and chezmoi's
-# allowedMcpServers entries. Everything else is peripheral and passes through:
-# a machine's own plugins, marketplaces, hooks, allowlist entries, ZeroOps env.
+# advisorModel, autoUpdatesChannel, the enabledPlugins switches for the plugins
+# in .chezmoidata/plugins.json (`on` true, `projectOnly` false; a repo's
+# .claude/settings.local.json turns those on), their extraKnownMarketplaces
+# entries, chezmoi's hook entries (the entries whose command is one of chezmoi's
+# own hook scripts), and chezmoi's allowedMcpServers entries. Everything else is
+# peripheral and passes through: other plugins, hooks, allowlist entries, env.
 #
 # If the owned parts already hold their values, the input is emitted byte for
 # byte, so a peripheral change never shows up as chezmoi drift.
@@ -17,6 +19,11 @@ case "$input" in
   *[![:space:]]*) ;;
   *) input='{}' ;;
 esac
+
+plugins=$(cat <<'JSON'
+{{ .plugins.claude | toJson }}
+JSON
+)
 
 own='
 def owned_hooks: [
@@ -44,7 +51,9 @@ def own:
   | .syncClaudeAiPlugins = false
   | .advisorModel = "fable"
   | .autoUpdatesChannel = "stable"
-  | .enabledPlugins["github@claude-plugins-official"] = true
+  | .enabledPlugins = (.enabledPlugins // {})
+      + ($p.on | map({(.): true}) | add) + ($p.projectOnly | map({(.): false}) | add)
+  | .extraKnownMarketplaces = (.extraKnownMarketplaces // {}) + $p.marketplaces
   | (.allowedMcpServers // []) as $have
   | .allowedMcpServers = $have + [owned_servers[] | select(IN($have[]) | not)]
   | owned_commands as $cmds
@@ -54,13 +63,13 @@ def own:
     ];
 '
 
-if printf '%s' "$input" | jq -e "$own . == own" >/dev/null; then
+if printf '%s' "$input" | jq -e --argjson p "$plugins" "$own . == own" >/dev/null; then
   printf '%s' "$input"
   exit 0
 fi
 
 # Repair: reserialise, mirroring the input's trailing-newline shape.
-out=$(printf '%s' "$input" | jq "$own own")
+out=$(printf '%s' "$input" | jq --argjson p "$plugins" "$own own")
 case "$input" in
   *'
 ') printf '%s\n' "$out" ;;

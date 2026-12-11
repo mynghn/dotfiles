@@ -16,6 +16,7 @@ Most target files mix **portable** parts, which chezmoi owns, with **peripheral*
 |---|---|---|
 | JSON | `modify_` script with jq. Define `own`, then pass through if `own == .` | `home/dot_claude/modify_settings.json` |
 | JSONC (comments) | Python: strip comments, compare owned leaves, pass through raw | `home/dot_config/zed/modify_settings.json` |
+| TOML that another tool also edits | Python: parse with `tomllib`, find tables by parsed key path, edit owned keys line by line, pass through raw | `home/dot_codex/modify_config.toml.tmpl` |
 | Line-oriented (shell, ignore files) | `region.py`: one `# >>> chezmoi:<id>` region. Content goes in `.chezmoitemplates/` | `home/modify_dot_zshrc.tmpl` |
 | gitconfig | `git config --file` on a temp copy, `--replace-all` | `home/modify_dot_gitconfig.tmpl` |
 | Owned list inside a machine-written file | Data in `.chezmoidata/`, merged by name | `home/dot_agents/modify_dot_skill-lock.json.tmpl` |

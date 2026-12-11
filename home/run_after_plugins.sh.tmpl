@@ -1,0 +1,31 @@
+#!/bin/bash
+# Make sure the always-on plugins in .chezmoidata/plugins.json and their
+# marketplaces are installed. The settings modifiers own the on/off switches;
+# installing is left to each tool's own CLI. Every check reads local state
+# first, so a machine that already has everything runs no install command.
+# Per-project plugins are installed by the repos that enable them.
+set -uo pipefail
+
+if command -v claude >/dev/null 2>&1; then
+  known="$HOME/.claude/plugins/known_marketplaces.json"
+  installed="$HOME/.claude/plugins/installed_plugins.json"
+{{- range $name, $m := .plugins.claude.marketplaces }}
+  jq -e --arg k {{ $name | quote }} 'has($k)' "$known" >/dev/null 2>&1 \
+    || claude plugin marketplace add {{ $m.source.repo | quote }}
+{{- end }}
+  for id in{{ range .plugins.claude.on }} {{ . | quote }}{{ end }}; do
+    jq -e --arg k "$id" '.plugins[$k] // [] | any(.scope == "user")' "$installed" >/dev/null 2>&1 \
+      || claude plugin install "$id" --scope user
+  done
+fi
+
+if command -v codex >/dev/null 2>&1; then
+{{- range $name, $url := .plugins.codex.marketplaces }}
+  [ -d "$HOME/.codex/.tmp/marketplaces/{{ $name }}" ] \
+    || codex plugin marketplace add {{ $url | quote }}
+{{- end }}
+  for id in{{ range .plugins.codex.on }} {{ . | quote }}{{ end }}; do
+    [ -d "$HOME/.codex/plugins/cache/${id#*@}/${id%@*}" ] || codex plugin add "$id"
+  done
+fi
+exit 0

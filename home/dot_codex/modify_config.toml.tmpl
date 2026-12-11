@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Partially manage ~/.codex/config.toml (see docs/features/0005-*/design.md).
+
+Owned, by parsed key path (never by text): `plugins._default.enabled = false`,
+`plugins."<id>".enabled = true` for the plugins in .chezmoidata/plugins.json,
+and `source_type`/`source` of their git marketplaces. Everything else passes
+through: other keys in the same tables, trust entries, app settings, and the
+ZeroOps block.
+
+ZeroOps keeps its [otel] block between `# ZEROOPS-BEGIN` and `# ZEROOPS-END` at
+the end of the file and, on reinstall, deletes whatever sits between those
+markers. Codex appends new tables just before that trailing comment, so owned
+tables found inside the markers are moved out, to just before them.
+
+The file is edited line by line and never reserialised: ZeroOps finds its block
+by the comment markers. If the owned values already hold outside the markers,
+the input is emitted byte for byte. Unparseable TOML, unpaired markers, or an
+owned key defined without its own [table] header fail loudly.
+"""
+import json
+import re
+import sys
+import tomllib
+
+DATA = json.loads(r'''{{ .plugins.codex | toJson }}''')
+BEGIN, END = "# ZEROOPS-BEGIN", "# ZEROOPS-END"
+
+OWNED = {("plugins", "_default"): {"enabled": False}}
+for plugin_id in DATA["on"]:
+    OWNED[("plugins", plugin_id)] = {"enabled": True}
+for name, url in DATA["marketplaces"].items():
+    OWNED[("marketplaces", name)] = {"source_type": "git", "source": url}
+
+HEADER = re.compile(r"^\s*\[")
+
+
+def fail(message):
+    sys.exit(f"modify_config.toml: {message}; fix ~/.codex/config.toml by hand")
+
+
+def key_text(segment):
+    return segment if re.fullmatch(r"[A-Za-z0-9_-]+", segment) else json.dumps(segment)
+
+
+def value_text(value):
+    return ("true" if value else "false") if isinstance(value, bool) else json.dumps(value)
+
+
+def header_path(line):
+    """Key path of a [table] header line, or None for other lines."""
+    if not HEADER.match(line):
+        return None
+    if line.lstrip().startswith("[["):
+        return ("[[array of tables]]",)
+    try:
+        node, path = tomllib.loads(line), []
+    except tomllib.TOMLDecodeError:
+        return None
+    while isinstance(node, dict) and len(node) == 1:
+        key, node = next(iter(node.items()))
+        path.append(key)
+    return tuple(path)
+
+
+def lookup(doc, path):
+    for key in path:
+        if not isinstance(doc, dict) or key not in doc:
+            return None
+        doc = doc[key]
+    return doc
+
+
+def conforms(lines, doc):
+    begin, end = markers(lines)
+    for path, values in OWNED.items():
+        rows = [i for i, line in enumerate(lines) if header_path(line) == path]
+        if len(rows) != 1 or (begin is not None and begin < rows[0] < end):
+            return False
+        table = lookup(doc, path) or {}
+        if any(table.get(k) != v for k, v in values.items()):
+            return False
+    return True
+
+
+def markers(lines):
+    begin = [i for i, line in enumerate(lines) if line.startswith(BEGIN)]
+    end = [i for i, line in enumerate(lines) if line.startswith(END)]
+    if len(begin) != len(end) or len(begin) > 1 or (begin and begin[0] > end[0]):
+        fail("ZeroOps markers are unpaired")
+    return (begin[0], end[0]) if begin else (None, None)
+
+
+def table_span(lines, start):
+    """Header line through its last key line (trailing blanks and comments stay)."""
+    stop = start + 1
+    while stop < len(lines) and header_path(lines[stop]) is None \
+            and not lines[stop].startswith((BEGIN, END)):
+        stop += 1
+    while stop > start + 1 and (not lines[stop - 1].strip()
+                                or lines[stop - 1].lstrip().startswith("#")):
+        stop -= 1
+    return start, stop
+
+
+def set_keys(body, values):
+    at = 1
+    for key, value in values.items():
+        line = f"{key} = {value_text(value)}\n"
+        pattern = re.compile(rf"^\s*(?:{re.escape(key)}|\"{re.escape(key)}\")\s*=")
+        hits = [i for i, row in enumerate(body) if pattern.match(row)]
+        if hits:
+            body[hits[0]] = line
+        else:
+            body.insert(at, line)
+            at += 1
+    return body
+
+
+def repair(lines, doc):
+    moved = []
+    for path, values in OWNED.items():
+        begin, end = markers(lines)
+        rows = [i for i, line in enumerate(lines) if header_path(line) == path]
+        if not rows:
+            if lookup(doc, path) is not None:
+                fail(f"{'.'.join(path)} is set without its own [table] header")
+            header = "[" + ".".join(key_text(k) for k in path) + "]\n"
+            moved.append(set_keys([header], values))
+            continue
+        start, stop = table_span(lines, rows[0])
+        body = set_keys(lines[start:stop], values)
+        if begin is not None and begin < start < end:
+            del lines[start:stop]
+            moved.append(body)
+        else:
+            lines[start:stop] = body
+    if moved:
+        begin, _ = markers(lines)
+        block = []
+        for body in moved:
+            block += body + ["\n"]
+        if begin is None:
+            if lines and not lines[-1].endswith("\n"):
+                lines[-1] += "\n"
+            if lines and lines[-1].strip():
+                lines.append("\n")
+            lines += block[:-1]
+        else:
+            if begin > 0 and lines[begin - 1].strip():
+                block.insert(0, "\n")
+            lines[begin:begin] = block
+    return lines
+
+
+def main():
+    raw = sys.stdin.read()
+    try:
+        doc = tomllib.loads(raw)
+    except tomllib.TOMLDecodeError as error:
+        fail(f"not valid TOML ({error})")
+    lines = raw.splitlines(keepends=True)
+    if conforms(lines, doc):
+        sys.stdout.write(raw)
+        return
+    out = "".join(repair(lines, doc))
+    if not conforms(out.splitlines(keepends=True), tomllib.loads(out)):
+        fail("repair did not converge")
+    sys.stdout.write(out)
+
+
+main()
