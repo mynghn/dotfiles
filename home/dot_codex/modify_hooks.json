@@ -1,0 +1,46 @@
+#!/bin/sh
+# Manage only our PreToolUse command handlers in ~/.codex/hooks.json.
+set -eu
+
+raw=$(cat; printf X)
+input=${raw%X}
+case "$input" in
+  *[![:space:]]*) ;;
+  *) input='{}' ;;
+esac
+
+own='
+def owned_hooks: [
+  {"matcher": "^apply_patch$",
+   "hooks": [{"type": "command", "command": "~/.claude/hooks/chezmoi-guard.sh"}]},
+  {"matcher": "(?i)^(Bash|mcp__[^ ]*github[^ ]*__(add_issue_comment|add_comment_to_pending_review|add_reply_to_pull_request_comment|pull_request_review_write))$",
+   "hooks": [{"type": "command", "command": "~/.claude/hooks/gh-comment-attribution.sh codex"}]}
+];
+def owned_handler:
+  (.command // "" | split(" ")[0]) as $path
+  | any(owned_hooks[].hooks[]; (.command | split(" ")[0]) == $path);
+def own:
+  (.hooks.PreToolUse // []) as $groups
+  | if [$groups[] | .hooks |= map(select(owned_handler)) | select(.hooks != [])] == owned_hooks
+    then .
+    else .hooks.PreToolUse = owned_hooks + [
+      $groups[]
+      | if any(.hooks[]; owned_handler)
+        then .hooks |= map(select(owned_handler | not)) | select(.hooks != [])
+        else .
+        end
+    ]
+    end;
+'
+
+if printf '%s' "$input" | jq -e "$own . == own" >/dev/null; then
+  printf '%s' "$input"
+  exit 0
+fi
+
+out=$(printf '%s' "$input" | jq "$own own")
+case "$input" in
+  *'
+') printf '%s\n' "$out" ;;
+  *) printf '%s' "$out" ;;
+esac

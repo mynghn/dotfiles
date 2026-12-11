@@ -36,6 +36,19 @@ modifier_cases "claude settings.json" "sh $SRC/dot_claude/modify_settings.json" 
   "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .enabledPlugins[\"github@claude-plugins-official\"]==true'" \
   "jq -e '.spinnerTipsEnabled==false and (.allowedMcpServers|map(select(.serverName==\"local\"))|length)==1 and (.hooks.PreToolUse|length)==4'"
 
+# --- ~/.codex/hooks.json ----------------------------------------------------
+codex_hooks="sh $SRC/dot_codex/modify_hooks.json"
+zeroops='{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"~/.zeroops/session-start"}]}]}}'
+printf '%s
+' "$zeroops" | $codex_hooks > "$T/codex.json"
+modifier_cases "codex hooks.json" "$codex_hooks" "$T/codex.json" \
+  "jq '.hooks.PreToolUse[0].hooks += [{\"type\":\"command\",\"command\":\"my-hook\"}] | .description=\"local\"'" \
+  "jq '.hooks.PreToolUse[0].matcher=\"Bash\" | del(.hooks.PreToolUse[1])'" \
+  "jq -e 'any(.hooks.PreToolUse[]; .matcher==\"^apply_patch$\" and any(.hooks[]; .command==\"~/.claude/hooks/chezmoi-guard.sh\")) and any(.hooks.PreToolUse[].hooks[]; .command==\"~/.claude/hooks/gh-comment-attribution.sh codex\")'" \
+  "jq -e --argjson zeroops '$zeroops' '.hooks.SessionStart==\$zeroops.hooks.SessionStart and .description==\"local\" and any(.hooks.PreToolUse[]; .matcher==\"Bash\" and any(.hooks[]; .command==\"my-hook\"))'"
+check "missing hooks file gets both handlers" "$codex_hooks < /dev/null | jq -e '.hooks.PreToolUse | length == 2'"
+check "blank hooks file gets both handlers" "printf ' \\n' | $codex_hooks | jq -e '.hooks.PreToolUse | length == 2'"
+
 # --- ~/.config/zed/settings.json (JSONC) --------------------------------------
 python3 "$SRC/dot_config/zed/modify_settings.json" < /dev/null > "$T/zed.json"
 printf '// comment\n' | cat - "$T/zed.json" | sed 's/^}$/,}/' > "$T/zedc.json"   # comment + trailing comma
@@ -122,7 +135,10 @@ echo "end-to-end apply"
 E="$T/e2e"; mkdir -p "$E/bin"; printf '#!/bin/sh\nexit 0\n' > "$E/bin/npx"; chmod +x "$E/bin/npx"
 printf 'export MINE=1\n' > "$E/.zshrc"
 cz(){ HOME="$E" PATH="$E/bin:$PATH" chezmoi --source "$REPO" --exclude=externals --no-tty "$@" < /dev/null; }
+mkdir -p "$E/.codex"
+printf '%s\n' "$zeroops" > "$E/.codex/hooks.json"
 check "first apply succeeds without prompting" "cz apply"
+check "Codex hooks deployed alongside ZeroOps SessionStart" "cmp -s $T/codex.json $E/.codex/hooks.json && test -x $E/.claude/hooks/chezmoi-guard.sh && test -x $E/.claude/hooks/gh-comment-attribution.sh"
 check "global instructions linked for Claude and Codex" "test \"\$(readlink $E/.claude/CLAUDE.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.codex/AGENTS.md)\" = ../.config/AGENTS.md && grep -q '^<premises_and_facts>' $E/.config/AGENTS.md"
 jq '.statusLine.command="x" | .advisorModel="opus" | .spinnerTipsEnabled=false' "$E/.claude/settings.json" > "$T/s" && mv "$T/s" "$E/.claude/settings.json"
 echo 'export MORE=2' >> "$E/.zshrc"
@@ -130,5 +146,27 @@ check "re-apply after owned + peripheral edits succeeds" "cz apply"
 check "owned value restored" "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .spinnerTipsEnabled==false' $E/.claude/settings.json"
 check "peripheral shell lines kept" "grep -q '^export MINE=1' $E/.zshrc && grep -q '^export MORE=2' $E/.zshrc"
 check "status is clean apart from run scripts" "test -z \"\$(cz status | grep -v '^ R ')\""
+
+# Exercise the deployed handlers with Codex payloads, without sending a comment.
+printf '#!/bin/sh\nexec chezmoi-real --source "%s" "$@"\n' "$REPO" > "$E/bin/chezmoi"
+ln -s "$(command -v chezmoi)" "$E/bin/chezmoi-real"
+chmod +x "$E/bin/chezmoi"
+guard() { (cd "$E" && HOME="$E" PATH="$E/bin:$PATH" ./.claude/hooks/chezmoi-guard.sh); }
+attribution() { HOME="$E" "$E/.claude/hooks/gh-comment-attribution.sh" codex; }
+patch_event() { jq -cn --arg command "$1" '{tool_name:"apply_patch",tool_input:{$command}}'; }
+
+patch_event $'*** Begin Patch\n*** Add File: scratch\n+text\n*** Update File: .zshrc\n@@\n-export MINE=1\n+export MINE=2\n*** End Patch' > "$T/patch"
+check "Codex denies a patch touching a managed target and names its source" \
+  "guard < $T/patch | jq -e '.hookSpecificOutput | .permissionDecision==\"deny\" and (.permissionDecisionReason|contains(\"home/modify_dot_zshrc.tmpl\"))'"
+patch_event $'*** Begin Patch\n*** Add File: scratch\n+text\n*** End Patch' > "$T/patch"
+check "Codex allows a patch touching only an unmanaged target" "guard < $T/patch > $T/hook-output && test ! -s $T/hook-output"
+printf '%s\n' '{"tool_name":"Bash","tool_input":{"command":"gh pr comment 1 --body hello"}}' > "$T/gh-event"
+check "Codex denies an unattributed gh comment" \
+  "attribution < $T/gh-event | jq -e '.hookSpecificOutput | .permissionDecision==\"deny\" and (.permissionDecisionReason|contains(\"https://developers.openai.com/codex\"))'"
+printf '%s\n' '{"tool_name":"mcp__GitHub__add_issue_comment","tool_input":{"body":"hello"}}' > "$T/gh-event"
+check "Codex denies an unattributed GitHub MCP comment" \
+  "attribution < $T/gh-event | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"'"
+jq '.tool_input.body += " https://developers.openai.com/codex"' "$T/gh-event" > "$T/attributed"
+check "Codex allows a GitHub MCP comment with its footer" "attribution < $T/attributed > $T/hook-output && test ! -s $T/hook-output"
 
 echo; [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

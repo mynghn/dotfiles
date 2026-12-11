@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# PreToolUse hook: require the Claude Code attribution footer on GitHub
+# PreToolUse hook: require the calling client’s attribution footer on GitHub
 # comment-posting calls, across BOTH channels:
 #
-#   1. Bash `gh` commands  (matcher: Bash + if Bash(gh *))
+#   1. Bash `gh` commands  (matcher: Bash)
 #      - gh pr/issue comment, gh pr review --body, gh api .../comments,
 #        graphql add*Comment. Marker is sought in the command text AND any
 #        referenced --body-file / -F / body=@file.
@@ -26,13 +26,16 @@ set -uo pipefail
 # disables enforcement; remove the file to re-enable.
 [ -f "$HOME/.claude/hooks/gh-comment-attribution.off" ] && exit 0
 
-MARKER='claude.com/claude-code'
+case "${1:-claude}" in
+  codex) CLIENT='Codex'; MARKER='developers.openai.com/codex' ;;
+  *) CLIENT='Claude Code'; MARKER='claude.com/claude-code' ;;
+esac
 
-REASON='이 GitHub 코멘트에 Claude Code 작성 표시가 없습니다. 코멘트 본문 끝에 아래 footer를 추가한 뒤 다시 실행하세요:
+REASON="이 GitHub 코멘트에 $CLIENT 작성 표시가 없습니다. 코멘트 본문 끝에 아래 footer를 추가한 뒤 다시 실행하세요:
 
-🤖 *Generated with [Claude Code](https://claude.com/claude-code)*
+🤖 *Generated with [$CLIENT](https://$MARKER)*
 
-(hook은 claude.com/claude-code 마커가 본문에 있는지 확인합니다. Bash 경로는 --body-file/-F 대상 파일도 검사합니다.)'
+(hook은 $MARKER 마커가 본문에 있는지 확인합니다. Bash 경로는 --body-file/-F 대상 파일도 검사합니다.)"
 
 deny() {
   jq -n --arg r "$REASON" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
