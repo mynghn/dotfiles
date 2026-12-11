@@ -6,9 +6,11 @@
 # not pass shell exports such as ~/.zshenv's to the sessions it starts, so the
 # official Claude GitHub plugin (which reads this variable) needs it here.
 #
-# The value is stored as a plain (non-sensitive) entry: T3 Code keeps such values
-# in the file exactly as written, whereas a sensitive one moves into its secret
-# store and would show as drift on every apply. The file is 0600.
+# Owned within that entry: `value`, and that it is not marked sensitive. T3 Code
+# keeps a non-sensitive value in the file exactly as written, whereas a
+# sensitive one moves into its secret store and would show as drift on every
+# apply. Other keys T3 Code writes on the entry (e.g. "sensitive": false) pass
+# through. The file is 0600.
 #
 # Everything else is peripheral and passes through. With no gh token, nothing is
 # owned and the input passes through unchanged. If the owned entry already holds
@@ -34,7 +36,9 @@ def own:
   | .providerInstances.claudeAgent.environment =
       (if any($env[]; .name == owned_name)
        then [$env[] | if .name == owned_name
-                      then .value = env.GH_PAT | del(.sensitive, .valueRedacted)
+                      then .value = env.GH_PAT
+                           | if .sensitive == true
+                             then .sensitive = false | del(.valueRedacted) else . end
                       else . end]
        else $env + [{"name": owned_name, "value": env.GH_PAT}] end);
 '

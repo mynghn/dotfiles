@@ -111,9 +111,9 @@ printf '#!/bin/sh\nPATH="%s:$PATH" exec sh "%s"\n' "$T/ghbin" "$SRC/private_dot_
 t3="sh $T/t3.sh"
 printf '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","usageAccess":"allowed"}}}\n' | $t3 > "$T/t3.json"
 modifier_cases "t3 settings.json" "$t3" "$T/t3.json" \
-  "jq '.chatWidth=3 | .providerInstances.claudeAgent.environment += [{\"name\":\"MINE\",\"value\":\"1\"}]'" \
+  "jq '.chatWidth=3 | .providerInstances.claudeAgent.environment += [{\"name\":\"MINE\",\"value\":\"1\"}] | (.providerInstances.claudeAgent.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")).sensitive = false'" \
   "jq '(.providerInstances.claudeAgent.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")) |= {name, value:\"\", sensitive:true, valueRedacted:true}'" \
-  "jq -e '[.providerInstances.claudeAgent.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")] == [{\"name\":\"GITHUB_PERSONAL_ACCESS_TOKEN\",\"value\":\"gho_fake\"}]'" \
+  "jq -e '[.providerInstances.claudeAgent.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")] | length==1 and .[0].value==\"gho_fake\" and .[0].sensitive==false and (.[0]|has(\"valueRedacted\")|not)'" \
   "jq -e '.chatWidth==3 and .providerInstances.claudeAgent.usageAccess==\"allowed\" and (.providerInstances.claudeAgent.environment|map(.name)|index(\"MINE\"))!=null'"
 check "t3: no gh token passes through" "env PATH=/usr/bin:/bin sh $SRC/private_dot_t3/private_userdata/modify_private_settings.json < $T/p | cmp -s - $T/p"
 check "t3: no settings file yet stays empty" "test -z \"\$($t3 < /dev/null)\""
