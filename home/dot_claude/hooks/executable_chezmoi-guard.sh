@@ -1,6 +1,7 @@
 #!/bin/sh
-# Redirect edits to the chezmoi source. Claude receives advice; Codex patches
-# are denied before they can change any of the managed targets in the patch.
+# PreToolUse (Claude Edit|Write, Codex apply_patch): when a target is
+# chezmoi-managed, name its source so the edit lands where `chezmoi apply`
+# won't overwrite it. Never blocks.
 input=$(cat)
 tool=$(printf '%s' "$input" | jq -r '.tool_name // empty')
 if [ "$tool" = apply_patch ]; then
@@ -21,11 +22,7 @@ while IFS= read -r file; do
   esac
   src=$(chezmoi source-path -- "$file" 2>/dev/null) || continue
   message="$file is chezmoi-managed. Edit its source $src instead (then chezmoi apply), or the next apply may overwrite the change."
-  if [ "$tool" = apply_patch ]; then
-    jq -cn --arg m "$message" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$m}}'
-  else
-    jq -cn --arg m "$message" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$m}}'
-  fi
+  jq -cn --arg m "$message" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$m}}'
   exit 0
 done <<EOF_FILES
 $files

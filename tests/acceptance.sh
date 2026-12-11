@@ -156,8 +156,8 @@ attribution() { HOME="$E" "$E/.claude/hooks/gh-comment-attribution.sh" codex; }
 patch_event() { jq -cn --arg command "$1" '{tool_name:"apply_patch",tool_input:{$command}}'; }
 
 patch_event $'*** Begin Patch\n*** Add File: scratch\n+text\n*** Update File: .zshrc\n@@\n-export MINE=1\n+export MINE=2\n*** End Patch' > "$T/patch"
-check "Codex denies a patch touching a managed target and names its source" \
-  "guard < $T/patch | jq -e '.hookSpecificOutput | .permissionDecision==\"deny\" and (.permissionDecisionReason|contains(\"home/modify_dot_zshrc.tmpl\"))'"
+check "Codex patch touching a managed target gets advice naming its source" \
+  "guard < $T/patch | jq -e '.hookSpecificOutput | (.additionalContext|contains(\"home/modify_dot_zshrc.tmpl\"))'"
 patch_event $'*** Begin Patch\n*** Add File: scratch\n+text\n*** End Patch' > "$T/patch"
 check "Codex allows a patch touching only an unmanaged target" "guard < $T/patch > $T/hook-output && test ! -s $T/hook-output"
 printf '%s\n' '{"tool_name":"Bash","tool_input":{"command":"gh pr comment 1 --body hello"}}' > "$T/gh-event"
