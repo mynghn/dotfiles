@@ -4,8 +4,8 @@
 # Owned (overwritten every apply): statusLine, the two claude.ai sync switches,
 # advisorModel, autoUpdatesChannel, the enabledPlugins switches for the plugins
 # in .chezmoidata/plugins.json (`on` true, `projectOnly` false; a repo's
-# .claude/settings.local.json turns those on), their extraKnownMarketplaces
-# entries, chezmoi's hook entries (the entries whose command is one of chezmoi's
+# .claude/settings.local.json turns those on), the `source` of their
+# extraKnownMarketplaces entries, chezmoi's hook entries (the entries whose command is one of chezmoi's
 # own hook scripts), and chezmoi's allowedMcpServers entries. Everything else is
 # peripheral and passes through: other plugins, hooks, allowlist entries, env.
 #
@@ -53,7 +53,8 @@ def own:
   | .autoUpdatesChannel = "stable"
   | .enabledPlugins = (.enabledPlugins // {})
       + ($p.on | map({(.): true}) | add) + ($p.projectOnly | map({(.): false}) | add)
-  | .extraKnownMarketplaces = (.extraKnownMarketplaces // {}) + $p.marketplaces
+  | reduce ($p.marketplaces | to_entries[]) as $m (.;
+      .extraKnownMarketplaces[$m.key].source = $m.value.source)
   | (.allowedMcpServers // []) as $have
   | .allowedMcpServers = $have + [owned_servers[] | select(IN($have[]) | not)]
   | owned_commands as $cmds

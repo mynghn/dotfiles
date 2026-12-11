@@ -32,10 +32,10 @@ modifier_cases() { # $1=name $2=runner $3=conforming file $4=peripheral-edit cmd
 render "$SRC/dot_claude/modify_settings.json.tmpl" "$T/claude.sh"
 sh "$T/claude.sh" < /dev/null > "$T/claude.json"
 modifier_cases "claude settings.json" "sh $T/claude.sh" "$T/claude.json" \
-  "jq '.spinnerTipsEnabled=false | .enabledPlugins[\"mine@local\"]=true | .allowedMcpServers += [{\"serverName\":\"local\"}] | .hooks.PreToolUse += [{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"~/.claude/hooks/mine.sh\"}]}]'" \
-  "jq '.statusLine.command=\"x\" | .advisorModel=\"opus\" | .enabledPlugins[\"github@claude-plugins-official\"]=false | .enabledPlugins[\"php-lsp@claude-plugins-official\"]=true | del(.extraKnownMarketplaces)'" \
+  "jq '.spinnerTipsEnabled=false | .enabledPlugins[\"mine@local\"]=true | .extraKnownMarketplaces[\"socar-marketplace\"].autoUpdate=true | .allowedMcpServers += [{\"serverName\":\"local\"}] | .hooks.PreToolUse += [{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"~/.claude/hooks/mine.sh\"}]}]'" \
+  "jq '.statusLine.command=\"x\" | .advisorModel=\"opus\" | .enabledPlugins[\"github@claude-plugins-official\"]=false | .enabledPlugins[\"php-lsp@claude-plugins-official\"]=true | .extraKnownMarketplaces[\"socar-marketplace\"].source.repo=\"x/y\"'" \
   "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .enabledPlugins[\"github@claude-plugins-official\"]==true and .enabledPlugins[\"php-lsp@claude-plugins-official\"]==false and .extraKnownMarketplaces[\"socar-marketplace\"].source.repo==\"socar-inc/socar-marketplace\"'" \
-  "jq -e '.spinnerTipsEnabled==false and .enabledPlugins[\"mine@local\"]==true and (.allowedMcpServers|map(select(.serverName==\"local\"))|length)==1 and (.hooks.PreToolUse|length)==4'"
+  "jq -e '.spinnerTipsEnabled==false and .enabledPlugins[\"mine@local\"]==true and .extraKnownMarketplaces[\"socar-marketplace\"].autoUpdate==true and (.allowedMcpServers|map(select(.serverName==\"local\"))|length)==1 and (.hooks.PreToolUse|length)==4'"
 
 # --- ~/.codex/hooks.json ----------------------------------------------------
 codex_hooks="sh $SRC/dot_codex/modify_hooks.json"
