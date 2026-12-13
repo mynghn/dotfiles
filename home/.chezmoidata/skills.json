@@ -13,12 +13,12 @@
       "archify": {
         "source": "archify.si",
         "sourceType": "well-known",
-        "sourceUrl": "https://archify.si/.well-known/agent-skills/archify.a608b1be181d14219ccfbbccfbfd1012feb4f2618c14ba4139721ece2cdee478.zip",
+        "sourceUrl": "https://archify.si/.well-known/agent-skills/archify.4a17373c724aec1ee821e07f3516941d7c378639f82d75253091805aee0e1877.zip",
         "skillFolderHash": "",
         "sourceBaseUrl": "https://archify.si",
-        "wellKnownDigest": "sha256:a608b1be181d14219ccfbbccfbfd1012feb4f2618c14ba4139721ece2cdee478",
+        "wellKnownDigest": "sha256:4a17373c724aec1ee821e07f3516941d7c378639f82d75253091805aee0e1877",
         "installedAt": "2026-11-27T02:30:39.120Z",
-        "updatedAt": "2026-11-27T02:30:39.120Z"
+        "updatedAt": "2026-12-13T16:27:20.220Z"
       }
     },
     "agents": [
