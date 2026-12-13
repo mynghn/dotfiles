@@ -160,6 +160,18 @@ python3 <(git -C "$REPO" show 43b6904^:modify_AGENTS.md) < /dev/null > "$H3/AGEN
 HOME="$H3" python3 "$SRC/run_once_before_20261211-release-retired-ownership.py" >/dev/null
 check "AGENTS.md: removed when only chezmoi blocks were in it" "test ! -e $H3/AGENTS.md"
 
+echo "release (run_once_before_20261213 gmail)"
+G="$T/gmail"; mkdir -p "$G/.claude"; gmail_rel="$SRC/run_once_before_20261213-release-gmail-connector.py"
+printf '{"x":1,"allowedMcpServers":[{"serverUrl":"https://mcp.slack.com/mcp"},{"serverUrl":"https://gmailmcp.googleapis.com/mcp/v1"},{"serverName":"local"}]}' > "$G/.claude/settings.json"
+HOME="$G" python3 "$gmail_rel"
+check "gmail: chezmoi's allowlist entry removed, the rest kept" "jq -e '.x==1 and .allowedMcpServers==[{\"serverUrl\":\"https://mcp.slack.com/mcp\"},{\"serverName\":\"local\"}]' $G/.claude/settings.json"
+cp "$G/.claude/settings.json" "$T/gmail2"; HOME="$G" python3 "$gmail_rel"
+check "gmail: second run is a no-op" "cmp -s $T/gmail2 $G/.claude/settings.json"
+printf '{"allowedMcpServers":[{"serverUrl":"https://gmailmcp.googleapis.com/mcp/v1","note":"mine"}]}' > "$G/.claude/settings.json"
+HOME="$G" python3 "$gmail_rel"
+check "gmail: an entry chezmoi did not write is kept" "jq -e '.allowedMcpServers[0].note==\"mine\"' $G/.claude/settings.json"
+check "gmail: missing settings file is fine" "HOME=$T/nohome python3 $gmail_rel"
+
 # --- end-to-end chezmoi apply in a throwaway HOME ----------------------------
 echo "end-to-end apply"
 E="$T/e2e"; mkdir -p "$E/bin"; printf '#!/bin/sh\nexit 0\n' > "$E/bin/npx"; chmod +x "$E/bin/npx"

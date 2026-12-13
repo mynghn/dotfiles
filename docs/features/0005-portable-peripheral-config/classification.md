@@ -29,7 +29,7 @@ The oh-my-zsh custom plugins (`zsh-syntax-highlighting`, `zsh-autosuggestions`, 
 ## Claude Code
 | File | Portable (owned) | Peripheral | Stale |
 |---|---|---|---|
-| `~/.claude/settings.json` | `statusLine`; `advisorModel`; own hooks (chezmoi-guard, gh-comment-attribution); sync flags; `allowedMcpServers` entries (chezmoi's unioned with the machine's); `enabledPlugins` for `.chezmoidata/plugins.json` (github on; php-lsp, kotlin-lsp, bigquery-data-analytics off at user level) | `env` (ZeroOps), other plugins and marketplaces, including the socar marketplace and its plugins | slack and atlassian plugins, which duplicate the claude.ai connectors |
+| `~/.claude/settings.json` | `statusLine`; `advisorModel`; own hooks (chezmoi-guard, gh-comment-attribution); sync flags; `allowedMcpServers` entries (chezmoi's unioned with the machine's; Gmail is left out, so a repo allows it in its `.claude/settings.local.json`); `enabledPlugins` for `.chezmoidata/plugins.json` (github on; php-lsp, kotlin-lsp, bigquery-data-analytics off at user level) | `env` (ZeroOps), other plugins and marketplaces, including the socar marketplace and its plugins | slack and atlassian plugins, which duplicate the claude.ai connectors |
 | `~/.claude/CLAUDE.md` (link to `~/.config/AGENTS.md`), `statusline.sh`, `hooks/*.sh` | Whole | — | — |
 | `~/.claude/keybindings.json` | — | — | The only binding is for Orca, so delete it |
 | `~/.claude.json` | — | Whole (app state, project trust, sign-in, usage counters) | 5 `.claude.json.backup.*` files |
