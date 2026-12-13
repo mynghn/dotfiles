@@ -36,13 +36,8 @@ def owned_hooks: [
 ];
 def owned_commands: [owned_hooks[].hooks[].command] | unique;
 def owned_servers: [
-  {"serverUrl": "https://mcp.datadoghq.com/v1/mcp"},
   {"serverUrl": "https://mcp.atlassian.com/v2/mcp"},
-  {"serverUrl": "https://drivemcp.googleapis.com/mcp/v1"},
-  {"serverUrl": "https://mcp.slack.com/mcp"},
-  {"serverUrl": "https://api.githubcopilot.com/mcp/"},
-  {"serverName": "chrome-devtools"},
-  {"serverUrl": "http://127.0.0.1:*/mcp"}
+  {"serverUrl": "https://api.githubcopilot.com/mcp/"}
 ];
 def own:
   .statusLine = {"type": "command", "command": "~/.claude/statusline.sh"}

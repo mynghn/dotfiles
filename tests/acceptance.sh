@@ -37,6 +37,9 @@ modifier_cases "claude settings.json" "sh $T/claude.sh" "$T/claude.json" \
   "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .enabledPlugins[\"github@claude-plugins-official\"]==true and .enabledPlugins[\"php-lsp@claude-plugins-official\"]==false'" \
   "jq -e '.spinnerTipsEnabled==false and .enabledPlugins[\"mine@local\"]==true and .extraKnownMarketplaces[\"mine\"].source.repo==\"me/mine\" and (.allowedMcpServers|map(select(.serverName==\"local\"))|length)==1 and (.hooks.PreToolUse|length)==4'"
 
+check "connector allowlist entries are not owned: a removed Slack entry stays removed" \
+  "jq '.allowedMcpServers=[{\"serverUrl\":\"https://mcp.slack.com/mcp\"}]' $T/claude.json | sh $T/claude.sh | jq -e '(.allowedMcpServers|map(.serverUrl)|sort)==[\"https://api.githubcopilot.com/mcp/\",\"https://mcp.atlassian.com/v2/mcp\",\"https://mcp.slack.com/mcp\"]' >/dev/null && jq '.allowedMcpServers=[]' $T/claude.json | sh $T/claude.sh | jq -e '.allowedMcpServers|map(.serverUrl)|index(\"https://mcp.slack.com/mcp\")==null' >/dev/null"
+
 # --- ~/.codex/hooks.json ----------------------------------------------------
 codex_hooks="sh $SRC/dot_codex/modify_hooks.json"
 zeroops='{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"~/.zeroops/session-start"}]}]}}'

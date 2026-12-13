@@ -14,7 +14,7 @@ Status: built 2026-12-11. The working rules and recipes are in the repo [AGENTS.
 ## Owned today
 | Target | Owned | Mechanism |
 |---|---|---|
-| `~/.claude/settings.json` | statusLine; sync switches; advisorModel; update channel; plugin switches from `.chezmoidata/plugins.json` (always-on plugins `true`, per-project plugins `false`); hook entries whose command is a chezmoi hook script; chezmoi's `allowedMcpServers` entries, unioned with the machine's | Templated jq modifier |
+| `~/.claude/settings.json` | statusLine; sync switches; advisorModel; update channel; plugin switches from `.chezmoidata/plugins.json` (always-on plugins `true`, per-project plugins `false`); hook entries whose command is a chezmoi hook script; `allowedMcpServers` entries for the MCP servers of plugins chezmoi installs (GitHub, Atlassian), unioned with the machine's | Templated jq modifier |
 | `~/.codex/config.toml` | `plugins._default.enabled = false` and `apps._default.enabled = false`; `enabled = true` for the always-on plugins and account apps (GitHub, Slack, Google Drive, Atlassian, by connector ID), from `.chezmoidata/plugins.json`. App switches decide which ChatGPT account apps reach the model; plugin switches cover plugin bundles. Owned by parsed key path and edited line by line; owned tables found inside ZeroOps's markers are moved out above them | Templated Python modifier |
 | Plugin installs | The always-on plugins, installed through each tool's CLI only when local state shows them missing. Per-project plugins are enabled in each repo's `.claude/settings.local.json` or `.codex/config.toml`, outside chezmoi. Work-specific (socar) marketplaces and plugins are peripheral: installed and switched by hand | `run_after_plugins.sh` |
 | `~/.config/zed/settings.json` | 19 hand-tuned leaves | Python JSONC modifier |
@@ -42,6 +42,9 @@ The real file used to be `~/AGENTS.md`, with both tools' user-level paths linked
 
 ## Open
 - **A missing enabled plugin on a machine:** it is unverified whether Claude installs it automatically or only warns.
+
+## Plugins, connectors and the MCP allowlist
+chezmoi owns only what it can install. An official plugin from the service's own vendor is preferred over a claude.ai connector for the same service, because chezmoi can install and switch a plugin and it often brings skills; a connector is used only where it is the best option. claude.ai connectors live in the claude.ai account and are added there, so chezmoi owns no allowlist entry for them. The `allowedMcpServers` list stays as a gate against the account's many other connectors: chezmoi owns the entries for its own plugins' servers, and every other entry (connectors, T3's local servers) is the machine's own. On a new machine those are added by hand to `~/.claude/settings.json`, or per repo in `.claude/settings.local.json`.
 
 ## Plugins and ZeroOps
 Codex adds new tables to `config.toml` just before the file's last line, and ZeroOps keeps its block at the end of the file, closed by the `# ZEROOPS-END` comment. So Codex's tables (project trust, hook approvals, plugin switches) land inside ZeroOps's markers. ZeroOps's installer deletes everything between its markers when it rewrites its block, and its `--reconcile` start-up hook used to do that on every session start. The user removed that start-up hook from both tools on 2026-12-12: the telemetry settings it repairs don't change, and its token lasts years. Re-running the installer adds the hook back and wipes the markers' contents once more. The modifier moves its own tables out of the markers, but it can't rescue tables that ZeroOps has already deleted. The lasting fix belongs in ZeroOps: delete only its own `[otel]` table and marker lines, not everything between the markers.
