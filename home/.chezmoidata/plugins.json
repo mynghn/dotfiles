@@ -2,7 +2,8 @@
   "plugins": {
     "claude": {
       "on": [
-        "github@claude-plugins-official"
+        "github@claude-plugins-official",
+        "atlassian@claude-plugins-official"
       ],
       "projectOnly": [
         "php-lsp@claude-plugins-official",
