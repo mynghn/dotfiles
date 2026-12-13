@@ -32,10 +32,10 @@ modifier_cases() { # $1=name $2=runner $3=conforming file $4=peripheral-edit cmd
 render "$SRC/dot_claude/modify_settings.json.tmpl" "$T/claude.sh"
 sh "$T/claude.sh" < /dev/null > "$T/claude.json"
 modifier_cases "claude settings.json" "sh $T/claude.sh" "$T/claude.json" \
-  "jq '.spinnerTipsEnabled=false | .enabledPlugins[\"mine@local\"]=true | .extraKnownMarketplaces[\"socar-marketplace\"].autoUpdate=true | .allowedMcpServers += [{\"serverName\":\"local\"}] | .hooks.PreToolUse += [{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"~/.claude/hooks/mine.sh\"}]}]'" \
-  "jq '.statusLine.command=\"x\" | .advisorModel=\"opus\" | .enabledPlugins[\"github@claude-plugins-official\"]=false | .enabledPlugins[\"php-lsp@claude-plugins-official\"]=true | .extraKnownMarketplaces[\"socar-marketplace\"].source.repo=\"x/y\"'" \
-  "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .enabledPlugins[\"github@claude-plugins-official\"]==true and .enabledPlugins[\"php-lsp@claude-plugins-official\"]==false and .extraKnownMarketplaces[\"socar-marketplace\"].source.repo==\"socar-inc/socar-marketplace\"'" \
-  "jq -e '.spinnerTipsEnabled==false and .enabledPlugins[\"mine@local\"]==true and .extraKnownMarketplaces[\"socar-marketplace\"].autoUpdate==true and (.allowedMcpServers|map(select(.serverName==\"local\"))|length)==1 and (.hooks.PreToolUse|length)==4'"
+  "jq '.spinnerTipsEnabled=false | .enabledPlugins[\"mine@local\"]=true | .extraKnownMarketplaces[\"mine\"].source={\"source\":\"github\",\"repo\":\"me/mine\"} | .allowedMcpServers += [{\"serverName\":\"local\"}] | .hooks.PreToolUse += [{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"~/.claude/hooks/mine.sh\"}]}]'" \
+  "jq '.statusLine.command=\"x\" | .advisorModel=\"opus\" | .enabledPlugins[\"github@claude-plugins-official\"]=false | .enabledPlugins[\"php-lsp@claude-plugins-official\"]=true'" \
+  "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .enabledPlugins[\"github@claude-plugins-official\"]==true and .enabledPlugins[\"php-lsp@claude-plugins-official\"]==false'" \
+  "jq -e '.spinnerTipsEnabled==false and .enabledPlugins[\"mine@local\"]==true and .extraKnownMarketplaces[\"mine\"].source.repo==\"me/mine\" and (.allowedMcpServers|map(select(.serverName==\"local\"))|length)==1 and (.hooks.PreToolUse|length)==4'"
 
 # --- ~/.codex/hooks.json ----------------------------------------------------
 codex_hooks="sh $SRC/dot_codex/modify_hooks.json"
@@ -55,16 +55,16 @@ render "$SRC/dot_codex/modify_config.toml.tmpl" "$T/cfg.py"
 cfg="python3 $T/cfg.py"
 toml(){ python3 -c 'import sys,tomllib; d=tomllib.load(open(sys.argv[2],"rb")); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1" "$2"; }
 fake_zeroops=$'# ZEROOPS-BEGIN - managed by zeroops install. Do not edit by hand.\n[otel]\nexporter = { token = "FAKE" }\n'
-printf '[features]\nhooks = true\n\n%s[plugins."dducks@socar-marketplace"]\nenabled = true\n# ZEROOPS-END' "$fake_zeroops" > "$T/cfg-in"
+printf '[features]\nhooks = true\n\n[marketplaces.mine]\nsource_type = "git"\nsource = "git@example.com:me/mine.git"\n\n%s[plugins."github@openai-curated-remote"]\nenabled = true\n# ZEROOPS-END' "$fake_zeroops" > "$T/cfg-in"
 $cfg < "$T/cfg-in" > "$T/cfg.toml"
 check "owned table inside the ZeroOps markers is moved out" \
-  "awk '/ZEROOPS-BEGIN/{z=1} /dducks@socar-marketplace/{print z+0}' $T/cfg.toml | grep -qx 0 && test \$(grep -c dducks@socar-marketplace $T/cfg.toml) -eq 1"
+  "awk '/ZEROOPS-BEGIN/{z=1} /github@openai-curated-remote/{print z+0}' $T/cfg.toml | grep -qx 0 && test \$(grep -c github@openai-curated-remote $T/cfg.toml) -eq 1"
 check "ZeroOps block and its missing final newline are kept" "tail -c 13 $T/cfg.toml | grep -qx '# ZEROOPS-END' && grep -q 'token = \"FAKE\"' $T/cfg.toml"
 modifier_cases "codex config.toml" "$cfg" "$T/cfg.toml" \
   "awk 'NR==1{print \"model = \\\"gpt\\\"\"} {print} /^\\[plugins._default\\]/{print \"note = \\\"mine\\\"\"}'" \
-  "sed -e 's/^enabled = false/enabled = true/' -e 's/^source_type = \"git\"/source_type = \"local\"/'" \
-  "toml 'd[\"plugins\"][\"_default\"][\"enabled\"] is False and d[\"marketplaces\"][\"socar-marketplace\"][\"source_type\"]==\"git\"'" \
-  "toml 'd[\"model\"]==\"gpt\" and d[\"plugins\"][\"_default\"][\"note\"]==\"mine\" and d[\"otel\"][\"exporter\"][\"token\"]==\"FAKE\"'"
+  "sed -e 's/^enabled = false/enabled = true/'" \
+  "toml 'd[\"plugins\"][\"_default\"][\"enabled\"] is False and d[\"apps\"][\"_default\"][\"enabled\"] is False'" \
+  "toml 'd[\"model\"]==\"gpt\" and d[\"plugins\"][\"_default\"][\"note\"]==\"mine\" and d[\"otel\"][\"exporter\"][\"token\"]==\"FAKE\" and d[\"marketplaces\"][\"mine\"][\"source\"]==\"git@example.com:me/mine.git\"'"
 check "missing config gets the owned tables" "$cfg < /dev/null > $T/cfg-new && toml 'd[\"plugins\"][\"github@openai-curated-remote\"][\"enabled\"] is True and d[\"apps\"][\"_default\"][\"enabled\"] is False and d[\"apps\"][\"connector_76869538009648d5b282a4bb21c3d157\"][\"enabled\"] is True' $T/cfg-new"
 python3 - "$T/cfg.toml" > "$T/cfg-app" <<'PY'
 import sys
@@ -172,8 +172,8 @@ cp "$T/cfg-in" "$E/.codex/config.toml"
 check "first apply succeeds without prompting" "cz apply"
 check "Codex hooks deployed alongside ZeroOps SessionStart" "cmp -s $T/codex.json $E/.codex/hooks.json && test -x $E/.claude/hooks/chezmoi-guard.sh && test -x $E/.claude/hooks/gh-comment-attribution.sh"
 check "Codex config: owned plugin tables applied outside the ZeroOps block" "cmp -s $T/cfg.toml $E/.codex/config.toml"
-check "missing plugins and marketplaces are installed with each tool's CLI" \
-  "grep -qx 'claude plugin marketplace add socar-inc/socar-marketplace' $T/installs.log && grep -qx 'claude plugin install dducks@socar-marketplace --scope user' $T/installs.log && grep -qx 'codex plugin marketplace add git@github.com:socar-inc/socar-marketplace.git' $T/installs.log && grep -qx 'codex plugin add dducks@socar-marketplace' $T/installs.log"
+check "missing always-on plugins are installed with each tool's CLI" \
+  "grep -qx 'claude plugin install github@claude-plugins-official --scope user' $T/installs.log && grep -qx 'codex plugin add github@openai-curated-remote' $T/installs.log && ! grep -q 'marketplace' $T/installs.log"
 check "global instructions linked for Claude and Codex" "test \"\$(readlink $E/.claude/CLAUDE.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.codex/AGENTS.md)\" = ../.config/AGENTS.md && grep -q '^<premises_and_facts>' $E/.config/AGENTS.md"
 jq '.statusLine.command="x" | .advisorModel="opus" | .spinnerTipsEnabled=false' "$E/.claude/settings.json" > "$T/s" && mv "$T/s" "$E/.claude/settings.json"
 echo 'export MORE=2' >> "$E/.zshrc"

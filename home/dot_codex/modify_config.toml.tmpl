@@ -3,12 +3,11 @@
 
 Owned, by parsed key path (never by text): `plugins._default.enabled = false`
 and `apps._default.enabled = false`, `enabled = true` for the always-on plugins
-and account apps (connector IDs) in .chezmoidata/plugins.json, and
-`source_type`/`source` of their git marketplaces. Plugin switches cover plugin
+and account apps (connector IDs) in .chezmoidata/plugins.json. Plugin switches cover plugin
 bundles (skills, MCP servers); app switches decide which ChatGPT account apps
 reach the model. A trusted repo's .codex/config.toml can turn more on. Everything else passes
-through: other keys in the same tables, trust entries, app settings, and the
-ZeroOps block.
+through: other keys in the same tables, other plugins and marketplaces, trust
+entries, app settings, and the ZeroOps block.
 
 ZeroOps keeps its [otel] block between `# ZEROOPS-BEGIN` and `# ZEROOPS-END` at
 the end of the file and, on reinstall, deletes whatever sits between those
@@ -34,8 +33,6 @@ for plugin_id in DATA["on"]:
 OWNED[("apps", "_default")] = {"enabled": False}
 for app_id in DATA["apps"]:
     OWNED[("apps", app_id)] = {"enabled": True}
-for name, url in DATA["marketplaces"].items():
-    OWNED[("marketplaces", name)] = {"source_type": "git", "source": url}
 
 HEADER = re.compile(r"^\s*\[")
 

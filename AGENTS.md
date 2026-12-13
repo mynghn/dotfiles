@@ -8,7 +8,7 @@ Most target files mix **portable** parts, which chezmoi owns, with **peripheral*
 - **Own by structural address, never by text match:** a JSON key path, a TOML/gitconfig key, an ID-marked region, a skill name.
 - **Owned → overwrite every apply.** No other value is tolerated.
 - **Unowned → pass through untouched.** If the owned parts already conform, emit the input byte for byte, so peripheral edits never show as drift and apply never prompts.
-- **Retiring ownership → one-time release, then peripheral.** Write a new frozen `run_once_before_<date>-release-*.py` that removes only what chezmoi wrote: value-guarded, or hash-guarded against every historical version. Never edit a release once pushed. Never use `.chezmoiremove` for retirement.
+- **Retiring ownership → one-time release, then peripheral.** Write a new frozen `run_once_before_<date>-release-*.py` that removes only what chezmoi wrote: value-guarded, or hash-guarded against every historical version. Never edit a release once pushed. Never use `.chezmoiremove` for retirement. If the written values should stay as they are, skip the release and just stop owning them.
 - **Permanent absence** (`.chezmoiremove`, or a rule in a modifier) is for deliberate "must never exist" opinions only. The current one: `.gitconfig` keeps `core.excludesfile` unset.
 
 ### Recipes (copy the nearest existing one)

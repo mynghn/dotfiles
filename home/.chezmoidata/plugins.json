@@ -1,36 +1,21 @@
 {
   "plugins": {
     "claude": {
-      "marketplaces": {
-        "socar-marketplace": {
-          "source": {
-            "source": "github",
-            "repo": "socar-inc/socar-marketplace"
-          }
-        }
-      },
       "on": [
-        "github@claude-plugins-official",
-        "dducks@socar-marketplace"
+        "github@claude-plugins-official"
       ],
       "projectOnly": [
         "php-lsp@claude-plugins-official",
         "kotlin-lsp@claude-plugins-official",
-        "bigquery-data-analytics@claude-plugins-official",
-        "socar-cost-settlement@socar-marketplace",
-        "socar-aicc-callbot-recording@socar-marketplace"
+        "bigquery-data-analytics@claude-plugins-official"
       ]
     },
     "codex": {
-      "marketplaces": {
-        "socar-marketplace": "git@github.com:socar-inc/socar-marketplace.git"
-      },
       "on": [
         "github@openai-curated-remote",
         "slack@openai-curated-remote",
         "google-drive@openai-curated-remote",
-        "atlassian-rovo@openai-curated-remote",
-        "dducks@socar-marketplace"
+        "atlassian-rovo@openai-curated-remote"
       ],
       "apps": {
         "connector_76869538009648d5b282a4bb21c3d157": "GitHub",
