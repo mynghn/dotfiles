@@ -3,6 +3,12 @@
 #
 # Chezmoi owns ~/.agents/.skill-lock.json as the desired package-manager
 # receipt; `npx skills` owns materializing the installed skill directories.
+#
+# A skill is (re)installed when it is missing or when its pin in the lock
+# (source, path, folder hash or archive digest) differs from the pin recorded
+# at its last install here, under $state_dir. The Skills CLI always installs
+# the source's latest version, so a source that has moved past the pin gets a
+# warning: update the pin in .chezmoidata/skills.json.
 set -euo pipefail
 
 if ! command -v npx >/dev/null 2>&1; then
@@ -13,6 +19,7 @@ fi
 lock_file="$HOME/.agents/.skill-lock.json"
 canonical_dir="$HOME/.agents/skills"
 claude_dir="$HOME/.claude/skills"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/chezmoi/skill-pins"
 
 [ -f "$lock_file" ] || {
   echo "$lock_file not found; skipping Skills CLI-managed skills" >&2
@@ -99,12 +106,26 @@ skill_is_installed() {
   done
 }
 
+# The pin fields of a lock entry, as one line of JSON.
+pin_of() {
+  node -e '
+const fs = require("fs");
+const lock = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const e = (lock.skills || {})[process.argv[2]] || {};
+const keys = ["source", "sourceUrl", "skillPath", "ref", "skillFolderHash", "wellKnownDigest"];
+console.log(JSON.stringify(keys.map((k) => e[k] ?? null)));
+' "$1" "$2"
+}
+
 install_skill() {
   local source="$1"
   local skill="$2"
   local args=(skills add "$source" --skill "$skill" --global --yes)
+  local pin stamp got
 
-  if skill_is_installed "$skill"; then
+  pin="$(pin_of "$desired_lock" "$skill")"
+  stamp="$state_dir/$skill"
+  if skill_is_installed "$skill" && [ "$(cat "$stamp" 2>/dev/null)" = "$pin" ]; then
     return 0
   fi
 
@@ -113,6 +134,12 @@ install_skill() {
   done
 
   npx --yes "${args[@]}"
+  got="$(pin_of "$lock_file" "$skill")"
+  if [ "$got" != "$pin" ]; then
+    echo "skills: $skill installed from $source differs from its pin; update .chezmoidata/skills.json to: $got" >&2
+  fi
+  mkdir -p "$state_dir"
+  printf '%s\n' "$pin" > "$stamp"
 }
 
 for spec in "${skill_specs[@]}"; do

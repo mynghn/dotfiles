@@ -101,6 +101,32 @@ modifier_cases "skill lock" "sh $T/lock.sh" "$T/lock.json" \
   "jq '.skills.mine={\"source\":\"x/y\"}'" "jq 'del(.skills.archify)'" \
   "jq -e '.skills.archify.source==\"archify.si\"'" "jq -e '.skills.mine.source==\"x/y\"'"
 
+# --- skills install script: reinstall when a pin changes ----------------------
+echo "skills install script"
+render "$SRC/run_after_npx-skills.sh.tmpl" "$T/skills.sh"
+K="$T/skills"; mkdir -p "$K/bin" "$K/.agents/skills" "$K/.claude/skills"
+for s in archify find-skills; do mkdir -p "$K/.agents/skills/$s"; echo x > "$K/.agents/skills/$s/SKILL.md"; ln -s "../../.agents/skills/$s" "$K/.claude/skills/$s"; done
+cp "$T/lock.json" "$K/.agents/.skill-lock.json"
+# Stub npx: log the skill; if $NPX_DIGEST is set, record it as the installed archify digest.
+cat > "$K/bin/npx" <<'SH'
+#!/bin/sh
+for a; do case "$prev" in --skill) echo "$a" >> "$HOME/npx.log";; esac; prev=$a; done
+if [ -n "${NPX_DIGEST:-}" ]; then jq --arg d "$NPX_DIGEST" '.skills.archify.wellKnownDigest=$d' "$HOME/.agents/.skill-lock.json" > "$HOME/l" && mv "$HOME/l" "$HOME/.agents/.skill-lock.json"; fi
+SH
+chmod +x "$K/bin/npx"
+sk(){ rm -f "$K/npx.log"; HOME="$K" XDG_STATE_HOME="$K/state" PATH="$K/bin:$PATH" bash "$T/skills.sh" 2> "$K/err"; }
+sk; check "first run installs every owned skill once (no pin recorded yet)" "sort $K/npx.log | tr '\n' ' ' | grep -qx 'archify find-skills '"
+sk; check "unchanged pins install nothing" "test ! -e $K/npx.log"
+jq '.skills.archify.wellKnownDigest="sha256:new"' "$K/.agents/.skill-lock.json" > "$K/l" && mv "$K/l" "$K/.agents/.skill-lock.json"
+cp "$K/.agents/.skill-lock.json" "$K/lock-before"
+NPX_DIGEST="sha256:newer" sk
+check "a changed pin reinstalls only that skill" "test \"\$(cat $K/npx.log)\" = archify"
+check "a source past its pin gets a warning naming the new pin" "grep -q 'archify.*differs from its pin.*sha256:newer' $K/err"
+check "the lock is restored to chezmoi's pins after installing" "cmp -s $K/lock-before $K/.agents/.skill-lock.json"
+sk; check "after the reinstall the new pin is recorded" "test ! -e $K/npx.log"
+rm -rf "$K/.agents/skills/find-skills"; sk
+check "a missing skill is reinstalled even with its pin recorded" "test \"\$(cat $K/npx.log)\" = find-skills"
+
 # --- owned regions: ~/.zshenv, ~/.zshrc, ~/.config/git/ignore -----------------
 for m in modify_dot_zshenv.tmpl modify_dot_zshrc.tmpl dot_config/git/modify_ignore.tmpl; do
   render "$SRC/$m" "$T/r.py"
