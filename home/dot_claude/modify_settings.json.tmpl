@@ -5,9 +5,12 @@
 # advisorModel, autoUpdatesChannel, the enabledPlugins switches for the plugins
 # in .chezmoidata/plugins.json (`on` true, `projectOnly` false; a repo's
 # .claude/settings.local.json turns those on), chezmoi's hook entries (the
-# entries whose command is one of chezmoi's own hook scripts), and chezmoi's
-# allowedMcpServers entries. Everything else is peripheral and passes through:
-# other plugins, marketplaces, hooks, allowlist entries, env.
+# entries whose command is one of chezmoi's own hook scripts), chezmoi's
+# allowedMcpServers entries (the servers of chezmoi's plugins), the
+# deniedMcpServers entry for the claude.ai Datadog connector (the Datadog
+# plugin replaces it), and env.DD_MCP_DOMAIN (the Datadog plugin's site).
+# Everything else is peripheral and passes through: other plugins,
+# marketplaces, hooks, allowlist and denylist entries, other env.
 #
 # If the owned parts already hold their values, the input is emitted byte for
 # byte, so a peripheral change never shows up as chezmoi drift.
@@ -37,7 +40,11 @@ def owned_hooks: [
 def owned_commands: [owned_hooks[].hooks[].command] | unique;
 def owned_servers: [
   {"serverUrl": "https://mcp.atlassian.com/v2/mcp"},
-  {"serverUrl": "https://api.githubcopilot.com/mcp/"}
+  {"serverUrl": "https://api.githubcopilot.com/mcp/"},
+  {"serverUrl": "https://mcp.datadoghq.com/v1/mcp"}
+];
+def denied_servers: [
+  {"serverName": "claude.ai Datadog"}
 ];
 def own:
   .statusLine = {"type": "command", "command": "~/.claude/statusline.sh"}
@@ -45,10 +52,13 @@ def own:
   | .syncClaudeAiPlugins = false
   | .advisorModel = "fable"
   | .autoUpdatesChannel = "stable"
+  | .env.DD_MCP_DOMAIN = "mcp.datadoghq.com"
   | .enabledPlugins = (.enabledPlugins // {})
       + ($p.on | map({(.): true}) | add) + ($p.projectOnly | map({(.): false}) | add)
   | (.allowedMcpServers // []) as $have
   | .allowedMcpServers = $have + [owned_servers[] | select(IN($have[]) | not)]
+  | (.deniedMcpServers // []) as $denied
+  | .deniedMcpServers = $denied + [denied_servers[] | select(IN($denied[]) | not)]
   | owned_commands as $cmds
   | .hooks.PreToolUse = owned_hooks + [
       (.hooks.PreToolUse // [])[]

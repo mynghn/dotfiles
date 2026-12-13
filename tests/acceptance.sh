@@ -38,7 +38,10 @@ modifier_cases "claude settings.json" "sh $T/claude.sh" "$T/claude.json" \
   "jq -e '.spinnerTipsEnabled==false and .enabledPlugins[\"mine@local\"]==true and .extraKnownMarketplaces[\"mine\"].source.repo==\"me/mine\" and (.allowedMcpServers|map(select(.serverName==\"local\"))|length)==1 and (.hooks.PreToolUse|length)==4'"
 
 check "connector allowlist entries are not owned: a removed Slack entry stays removed" \
-  "jq '.allowedMcpServers=[{\"serverUrl\":\"https://mcp.slack.com/mcp\"}]' $T/claude.json | sh $T/claude.sh | jq -e '(.allowedMcpServers|map(.serverUrl)|sort)==[\"https://api.githubcopilot.com/mcp/\",\"https://mcp.atlassian.com/v2/mcp\",\"https://mcp.slack.com/mcp\"]' >/dev/null && jq '.allowedMcpServers=[]' $T/claude.json | sh $T/claude.sh | jq -e '.allowedMcpServers|map(.serverUrl)|index(\"https://mcp.slack.com/mcp\")==null' >/dev/null"
+  "jq '.allowedMcpServers=[{\"serverUrl\":\"https://mcp.slack.com/mcp\"}]' $T/claude.json | sh $T/claude.sh | jq -e '(.allowedMcpServers|map(.serverUrl)|sort)==[\"https://api.githubcopilot.com/mcp/\",\"https://mcp.atlassian.com/v2/mcp\",\"https://mcp.datadoghq.com/v1/mcp\",\"https://mcp.slack.com/mcp\"]' >/dev/null && jq '.allowedMcpServers=[]' $T/claude.json | sh $T/claude.sh | jq -e '.allowedMcpServers|map(.serverUrl)|index(\"https://mcp.slack.com/mcp\")==null' >/dev/null"
+
+check "Datadog: connector denied, plugin site set, plugin off at user level; other denies and env kept" \
+  "jq '.deniedMcpServers=[{\"serverName\":\"x\"}] | .env={\"A\":\"1\",\"DD_MCP_DOMAIN\":\"other\"} | .enabledPlugins[\"datadog@claude-plugins-official\"]=true' $T/claude.json | sh $T/claude.sh | jq -e '.deniedMcpServers==[{\"serverName\":\"x\"},{\"serverName\":\"claude.ai Datadog\"}] and .env==({\"A\":\"1\",\"DD_MCP_DOMAIN\":\"mcp.datadoghq.com\"}) and .enabledPlugins[\"datadog@claude-plugins-official\"]==false' >/dev/null"
 
 # --- ~/.codex/hooks.json ----------------------------------------------------
 codex_hooks="sh $SRC/dot_codex/modify_hooks.json"
