@@ -155,12 +155,12 @@ printf '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","usageAccess
 modifier_cases "t3 settings.json" "$t3" "$T/t3.json" \
   "jq '.chatWidth=3 | .providerInstances.codex={driver:\"codex\"} | .providerInstances[\"claude-chrome\"].config.binaryPath=\"local\" | (.providerInstances.claudeAgent,.providerInstances[\"claude-chrome\"]) |= (.environment += [{name:\"MINE\",value:\"1\"}] | .environment[0].sensitive=false)'" \
   "jq '.providerInstances[\"claude-chrome\"].displayName=\"old\" | (.providerInstances.claudeAgent,.providerInstances[\"claude-chrome\"]) |= (.config.launchArgs=\"wrong\" | .environment[0] |= {name, value:\"\", sensitive:true, valueRedacted:true})'" \
-  "jq -e '.providerInstances | .claudeAgent.config.launchArgs==\"--no-chrome\" and .[\"claude-chrome\"].config.launchArgs==\"--chrome\" and .[\"claude-chrome\"].displayName==\"Claude w/ Chrome\" and all((.claudeAgent,.[\"claude-chrome\"]); .driver==\"claudeAgent\" and ([.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")] | length==1 and .[0].value==\"gho_fake\" and .[0].sensitive==false and (.[0]|has(\"valueRedacted\")|not)))'" \
+  "jq -e '.providerInstances | .claudeAgent.config.launchArgs==\"--no-chrome --append-system-prompt-file ~/.t3/claude-browser.md\" and .[\"claude-chrome\"].config.launchArgs==\"--chrome\" and .[\"claude-chrome\"].displayName==\"Claude w/ Chrome\" and all((.claudeAgent,.[\"claude-chrome\"]); .driver==\"claudeAgent\" and ([.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")] | length==1 and .[0].value==\"gho_fake\" and .[0].sensitive==false and (.[0]|has(\"valueRedacted\")|not)))'" \
   "jq -e '.chatWidth==3 and (.providerInstances | .codex=={driver:\"codex\"} and .claudeAgent.usageAccess==\"allowed\" and .[\"claude-chrome\"].config.binaryPath==\"local\" and all((.claudeAgent,.[\"claude-chrome\"]); any(.environment[]; .name==\"MINE\" and .value==\"1\")))'"
 no_gh="env PATH=/usr/bin:/bin sh $SRC/private_dot_t3/private_userdata/modify_private_settings.json"
 check "t3: no gh token passes through" "$no_gh < $T/p | cmp -s - $T/p"
 check "t3: signed out still configures Chrome without changing credentials" \
-  "$no_gh < $T/d | jq -e --slurpfile before $T/d '.providerInstances | .claudeAgent.config.launchArgs==\"--no-chrome\" and .[\"claude-chrome\"].config.launchArgs==\"--chrome\" and map_values(.environment)==(\$before[0].providerInstances|map_values(.environment))'"
+  "$no_gh < $T/d | jq -e --slurpfile before $T/d '.providerInstances | .claudeAgent.config.launchArgs==\"--no-chrome --append-system-prompt-file ~/.t3/claude-browser.md\" and .[\"claude-chrome\"].config.launchArgs==\"--chrome\" and map_values(.environment)==(\$before[0].providerInstances|map_values(.environment))'"
 check "t3: empty settings get both providers and tokens" \
   "echo '{}' | $t3 | jq -e '.providerInstances | keys==[\"claude-chrome\",\"claudeAgent\"] and all(.[]; .driver==\"claudeAgent\" and .environment==[{name:\"GITHUB_PERSONAL_ACCESS_TOKEN\",value:\"gho_fake\"}])'"
 check "t3: no settings file yet stays empty" "test -z \"\$($t3 < /dev/null)\""
@@ -215,10 +215,15 @@ E="$T/e2e"; mkdir -p "$E/bin"; printf '#!/bin/sh\nexit 0\n' > "$E/bin/npx"; chmo
 for tool in claude codex; do printf '#!/bin/sh\necho "%s $*" >> "%s/installs.log"\n' "$tool" "$T" > "$E/bin/$tool"; chmod +x "$E/bin/$tool"; done
 printf 'export MINE=1\n' > "$E/.zshrc"
 cz(){ HOME="$E" PATH="$E/bin:$PATH" chezmoi --source "$REPO" --exclude=externals --no-tty "$@" < /dev/null; }
+mkdir -p "$E/.t3/userdata"
+cp "$T/ghbin/gh" "$E/bin/gh"
+printf '{}\n' > "$E/.t3/userdata/settings.json"
 mkdir -p "$E/.codex"
 printf '%s\n' "$zeroops" > "$E/.codex/hooks.json"
 cp "$T/cfg-in" "$E/.codex/config.toml"
 check "first apply succeeds without prompting" "cz apply"
+check "T3 deploys the browser instructions alongside the provider settings" \
+  "cmp -s $SRC/private_dot_t3/claude-browser.md $E/.t3/claude-browser.md"
 check "Codex hooks deployed alongside ZeroOps SessionStart" "cmp -s $T/codex.json $E/.codex/hooks.json && test -x $E/.claude/hooks/chezmoi-guard.sh && test -x $E/.claude/hooks/gh-comment-attribution.sh"
 check "Codex config: owned plugin tables applied outside the ZeroOps block" "cmp -s $T/cfg.toml $E/.codex/config.toml"
 check "missing always-on plugins are installed with each tool's CLI" \

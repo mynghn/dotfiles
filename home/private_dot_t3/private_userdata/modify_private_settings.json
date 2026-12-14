@@ -40,7 +40,7 @@ def claude($args):
         else . + [{"name": owned_name, "value": env.GH_PAT}] end)
     end;
 def own:
-  .providerInstances.claudeAgent |= claude("--no-chrome")
+  .providerInstances.claudeAgent |= claude("--no-chrome --append-system-prompt-file ~/.t3/claude-browser.md")
   | .providerInstances["claude-chrome"] |=
       (claude("--chrome") | .displayName = "Claude w/ Chrome");
 '
