@@ -1,7 +1,7 @@
 #!/bin/sh
 # Partially manage T3 Code's ~/.t3/userdata/settings.json.
 #
-# Owned (overwritten every apply): the Claude provider's GITHUB_PERSONAL_ACCESS_TOKEN
+# Owned (overwritten every apply): both Claude providers' GITHUB_PERSONAL_ACCESS_TOKEN
 # environment variable, set to this machine's active `gh auth token`. T3 Code does
 # not pass shell exports such as ~/.zshenv's to the sessions it starts, so the
 # official Claude GitHub plugin (which reads this variable) needs it here.
@@ -12,35 +12,37 @@
 # apply. Other keys T3 Code writes on the entry (e.g. "sensitive": false) pass
 # through. The file is 0600.
 #
-# Everything else is peripheral and passes through. With no gh token, nothing is
-# owned and the input passes through unchanged. If the owned entry already holds
-# the token, the input is emitted byte for byte.
+# Own both drivers and launch arguments, and the Chrome instance's name.
+# Without a gh token, leave both environment lists untouched.
 set -eu
 
 raw=$(cat; printf X)
 input=${raw%X}
+case "$input" in *[![:space:]]*) ;; *) printf '%s' "$input"; exit 0 ;; esac
 
 GH_PAT=$(gh auth token 2>/dev/null || true)
 export GH_PAT
-case "$input" in *[![:space:]]*) ;; *) GH_PAT= ;; esac   # T3 Code has not written its settings yet
-if [ -z "$GH_PAT" ]; then
-  printf '%s' "$input"
-  exit 0
-fi
 
 own='
 def owned_name: "GITHUB_PERSONAL_ACCESS_TOKEN";
+def claude($args):
+  .driver = "claudeAgent"
+  | .config.launchArgs = $args
+  | if env.GH_PAT == "" then .
+    else .environment |= (
+      (. // [])
+      | if any(.[]; .name == owned_name)
+        then map(if .name == owned_name
+                 then .value = env.GH_PAT
+                      | if .sensitive == true then .sensitive = false else . end
+                      | del(.valueRedacted)
+                 else . end)
+        else . + [{"name": owned_name, "value": env.GH_PAT}] end)
+    end;
 def own:
-  .providerInstances.claudeAgent //= {"driver": "claudeAgent"}
-  | (.providerInstances.claudeAgent.environment // []) as $env
-  | .providerInstances.claudeAgent.environment =
-      (if any($env[]; .name == owned_name)
-       then [$env[] | if .name == owned_name
-                      then .value = env.GH_PAT
-                           | if .sensitive == true
-                             then .sensitive = false | del(.valueRedacted) else . end
-                      else . end]
-       else $env + [{"name": owned_name, "value": env.GH_PAT}] end);
+  .providerInstances.claudeAgent |= claude("--no-chrome")
+  | .providerInstances["claude-chrome"] |=
+      (claude("--chrome") | .displayName = "Claude w/ Chrome");
 '
 
 if printf '%s' "$input" | jq -e "$own . == own" >/dev/null; then

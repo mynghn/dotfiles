@@ -153,11 +153,16 @@ printf '#!/bin/sh\nPATH="%s:$PATH" exec sh "%s"\n' "$T/ghbin" "$SRC/private_dot_
 t3="sh $T/t3.sh"
 printf '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","usageAccess":"allowed"}}}\n' | $t3 > "$T/t3.json"
 modifier_cases "t3 settings.json" "$t3" "$T/t3.json" \
-  "jq '.chatWidth=3 | .providerInstances.claudeAgent.environment += [{\"name\":\"MINE\",\"value\":\"1\"}] | (.providerInstances.claudeAgent.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")).sensitive = false'" \
-  "jq '(.providerInstances.claudeAgent.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")) |= {name, value:\"\", sensitive:true, valueRedacted:true}'" \
-  "jq -e '[.providerInstances.claudeAgent.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")] | length==1 and .[0].value==\"gho_fake\" and .[0].sensitive==false and (.[0]|has(\"valueRedacted\")|not)'" \
-  "jq -e '.chatWidth==3 and .providerInstances.claudeAgent.usageAccess==\"allowed\" and (.providerInstances.claudeAgent.environment|map(.name)|index(\"MINE\"))!=null'"
-check "t3: no gh token passes through" "env PATH=/usr/bin:/bin sh $SRC/private_dot_t3/private_userdata/modify_private_settings.json < $T/p | cmp -s - $T/p"
+  "jq '.chatWidth=3 | .providerInstances.codex={driver:\"codex\"} | .providerInstances[\"claude-chrome\"].config.binaryPath=\"local\" | (.providerInstances.claudeAgent,.providerInstances[\"claude-chrome\"]) |= (.environment += [{name:\"MINE\",value:\"1\"}] | .environment[0].sensitive=false)'" \
+  "jq '.providerInstances[\"claude-chrome\"].displayName=\"old\" | (.providerInstances.claudeAgent,.providerInstances[\"claude-chrome\"]) |= (.config.launchArgs=\"wrong\" | .environment[0] |= {name, value:\"\", sensitive:true, valueRedacted:true})'" \
+  "jq -e '.providerInstances | .claudeAgent.config.launchArgs==\"--no-chrome\" and .[\"claude-chrome\"].config.launchArgs==\"--chrome\" and .[\"claude-chrome\"].displayName==\"Claude w/ Chrome\" and all((.claudeAgent,.[\"claude-chrome\"]); .driver==\"claudeAgent\" and ([.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")] | length==1 and .[0].value==\"gho_fake\" and .[0].sensitive==false and (.[0]|has(\"valueRedacted\")|not)))'" \
+  "jq -e '.chatWidth==3 and (.providerInstances | .codex=={driver:\"codex\"} and .claudeAgent.usageAccess==\"allowed\" and .[\"claude-chrome\"].config.binaryPath==\"local\" and all((.claudeAgent,.[\"claude-chrome\"]); any(.environment[]; .name==\"MINE\" and .value==\"1\")))'"
+no_gh="env PATH=/usr/bin:/bin sh $SRC/private_dot_t3/private_userdata/modify_private_settings.json"
+check "t3: no gh token passes through" "$no_gh < $T/p | cmp -s - $T/p"
+check "t3: signed out still configures Chrome without changing credentials" \
+  "$no_gh < $T/d | jq -e --slurpfile before $T/d '.providerInstances | .claudeAgent.config.launchArgs==\"--no-chrome\" and .[\"claude-chrome\"].config.launchArgs==\"--chrome\" and map_values(.environment)==(\$before[0].providerInstances|map_values(.environment))'"
+check "t3: empty settings get both providers and tokens" \
+  "echo '{}' | $t3 | jq -e '.providerInstances | keys==[\"claude-chrome\",\"claudeAgent\"] and all(.[]; .driver==\"claudeAgent\" and .environment==[{name:\"GITHUB_PERSONAL_ACCESS_TOKEN\",value:\"gho_fake\"}])'"
 check "t3: no settings file yet stays empty" "test -z \"\$($t3 < /dev/null)\""
 
 # --- ~/.config/AGENTS.md (global agent instructions) ------------------------
