@@ -1,0 +1,271 @@
+#!/usr/bin/python3
+"""dbhub: one DBHub MCP server for every database set up on this machine.
+
+  dbhub               start the server on stdio (Claude Code and Codex run this)
+  dbhub setup NAME    add or update a database; asks for every value
+  dbhub remove NAME   forget a database
+  dbhub list          show the databases, without connection values
+
+The Keychain is the only store, so nothing about a database is in the public repo:
+  item "dbhub", account "databases"   the list of names
+  item "dbhub-NAME", account "dbhub"  type, host, port, database, user, password,
+                                       sslmode, description and read-only
+Item data is hex-encoded JSON written through `security -i` on stdin, so no value
+appears in a process's arguments and any character survives.
+
+At every start the server config ~/.config/dbhub/dbhub.toml is regenerated from the
+Keychain. It holds ${...} placeholders only; DBHub reads the values from its
+environment. Every database states read-only explicitly, and read-only is the default.
+DBHub runs through `npx @bytebase/dbhub@latest`, from the config folder so that a
+project's .env file cannot reach it. macOS's own Python 3.9 runs this, because agent
+apps start it inside projects, where a version manager may pin another Python.
+"""
+import getpass
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+CONFIG_DIR = Path.home() / ".config" / "dbhub"
+CONFIG = CONFIG_DIR / "dbhub.toml"
+PORTS = {"mysql": 3306, "mariadb": 3306, "postgres": 5432,
+         "sqlserver": 1433, "oracle": 1521, "clickhouse": 8123}
+SSLMODES = ("", "disable", "require", "verify-ca", "verify-full")
+NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
+NODE_MIN = (22, 5)
+NODE_FALLBACK = ["/opt/homebrew/bin", "/usr/local/bin"]
+USAGE = "usage: dbhub [setup NAME | remove NAME | list]"
+
+
+def fail(message):
+    sys.exit("dbhub: " + message)
+
+
+# --- Keychain ---------------------------------------------------------------
+
+def keychain_read(service, account):
+    result = subprocess.run(
+        ["security", "find-generic-password", "-s", service, "-a", account, "-w"],
+        capture_output=True, text=True)
+    if result.returncode != 0:
+        return None
+    try:
+        return json.loads(bytes.fromhex(result.stdout.strip()).decode())
+    except ValueError:
+        fail(f"Keychain item {service} is not in dbhub's format; delete it in Keychain Access")
+
+
+def keychain_write(service, account, value):
+    data = json.dumps(value).encode().hex()
+    command = f'add-generic-password -U -s {service} -a {account} -l "{service}" -w {data}\n'
+    subprocess.run(["security", "-i"], input=command, capture_output=True, text=True)
+    if keychain_read(service, account) != value:
+        fail(f"could not save Keychain item {service}")
+
+
+def keychain_delete(service, account):
+    subprocess.run(["security", "delete-generic-password", "-s", service, "-a", account],
+                   capture_output=True)
+
+
+def names():
+    return keychain_read("dbhub", "databases") or []
+
+
+def database(name):
+    return keychain_read(f"dbhub-{name}", "dbhub")
+
+
+# --- setup, remove, list ----------------------------------------------------
+
+def ask(prompt, default=""):
+    sys.stderr.write(f"{prompt} [{default}]: " if default else f"{prompt}: ")
+    sys.stderr.flush()
+    line = sys.stdin.readline()
+    if not line:
+        fail("setup cancelled")
+    return line.rstrip("\n").strip() or default
+
+
+def ask_secret(prompt):
+    if sys.stdin.isatty():
+        return getpass.getpass(prompt + ": ")
+    sys.stderr.write(prompt + ": ")
+    sys.stderr.flush()
+    line = sys.stdin.readline()
+    if not line:
+        fail("setup cancelled")
+    return line.rstrip("\n")
+
+
+def check_name(name):
+    if not NAME.match(name):
+        fail("a name is lowercase letters, digits and _, starting with a letter")
+
+
+def setup(name):
+    check_name(name)
+    old = database(name) or {}
+    kind = ask("type (" + ", ".join(PORTS) + ")", old.get("type", ""))
+    if kind not in PORTS:
+        fail(f"unknown type {kind!r}")
+    host = ask("host", old.get("host", ""))
+    same_kind = old.get("type") == kind
+    port = ask("port", str(old["port"] if same_kind and old.get("port") else PORTS[kind]))
+    if not port.isdigit():
+        fail("the port must be a number")
+    db = ask("database", old.get("database", ""))
+    user = ask("user", old.get("user", ""))
+    password = ask_secret("password" + (" [keep current]" if old.get("password") else ""))
+    password = password or old.get("password", "")
+    sslmode = ask("sslmode (blank for the driver default, or disable, require, "
+                  "verify-ca, verify-full)", old.get("sslmode", ""))
+    if sslmode not in SSLMODES:
+        fail(f"unknown sslmode {sslmode!r}")
+    description = ask("description, shown to agents", old.get("description") or f"{kind} {name}")
+    readonly = ask("read-only? (y/n)", "n" if old.get("readonly") is False else "y").lower()
+    if readonly not in ("y", "yes", "n", "no"):
+        fail("answer y or n")
+    if not (host and db and user and password):
+        fail("host, database, user and password are required")
+    keychain_write(f"dbhub-{name}", "dbhub", {
+        "type": kind, "host": host, "port": int(port), "database": db, "user": user,
+        "password": password, "sslmode": sslmode, "description": description,
+        "readonly": readonly.startswith("y")})
+    listed = names()
+    if name not in listed:
+        keychain_write("dbhub", "databases", sorted(listed + [name]))
+    print(f"Saved {name}. Start a new Claude Code or Codex session to use it.", file=sys.stderr)
+
+
+def remove(name):
+    check_name(name)
+    listed = names()
+    if name not in listed and database(name) is None:
+        fail(f"no database named {name}")
+    keychain_delete(f"dbhub-{name}", "dbhub")
+    if name in listed:
+        keychain_write("dbhub", "databases", [n for n in listed if n != name])
+    print(f"Removed {name}.", file=sys.stderr)
+
+
+def list_databases():
+    for name in names():
+        db = database(name)
+        if db is None:
+            print(f"{name}\tnot set up: run dbhub setup {name}")
+        else:
+            mode = "read-only" if db.get("readonly", True) else "read-write"
+            print(f"{name}\t{db['type']}\t{mode}\t{db.get('description', '')}")
+
+
+# --- serve ------------------------------------------------------------------
+
+def toml_string(value):
+    return json.dumps(value, ensure_ascii=False)  # a JSON string is a TOML basic string
+
+
+def source_block(name, db, prefix):
+    lines = [
+        "[[sources]]",
+        f"id = {toml_string(name)}",
+        f"description = {toml_string(db.get('description') or name)}",
+        f"type = {toml_string(db['type'])}",
+    ]
+    lines += [f'{field} = "${{{prefix}{field.upper()}}}"'
+              for field in ("host", "port", "database", "user", "password")]
+    if db.get("sslmode"):
+        lines.append(f"sslmode = {toml_string(db['sslmode'])}")
+    lines += [
+        "lazy = true",
+        "connection_timeout = 10",
+        "query_timeout = 60",
+        "",
+        "[[tools]]",
+        'name = "execute_sql"',
+        f"source = {toml_string(name)}",
+        f"readonly = {'false' if db.get('readonly') is False else 'true'}",
+        "max_rows = 1000",
+        "",
+        "[[tools]]",
+        'name = "search_objects"',
+        f"source = {toml_string(name)}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def write_config(text):
+    CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        if CONFIG.read_text() == text:
+            return
+    except FileNotFoundError:
+        pass
+    tmp = CONFIG.with_name(f".dbhub.toml.{os.getpid()}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as file:
+        file.write(text)
+    os.replace(tmp, CONFIG)
+
+
+def node_version(node):
+    try:
+        out = subprocess.run([node, "--version"], capture_output=True, text=True,
+                             timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.match(r"v(\d+)\.(\d+)", out.strip())
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def find_node():
+    """First folder on PATH (then Homebrew's) holding npx and a Node.js new enough for DBHub."""
+    for folder in os.environ.get("PATH", "").split(os.pathsep) + NODE_FALLBACK:
+        node, npx = os.path.join(folder, "node"), os.path.join(folder, "npx")
+        if folder and os.access(node, os.X_OK) and os.access(npx, os.X_OK):
+            version = node_version(node)
+            if version and version >= NODE_MIN:
+                return folder, npx
+    fail("needs Node.js 22.5 or later with npx (brew install node)")
+
+
+def serve():
+    listed = names()
+    if not listed:
+        fail("no databases are set up; run: dbhub setup NAME")
+    env = dict(os.environ)
+    blocks = []
+    for name in listed:
+        db = database(name)
+        if db is None:
+            fail(f"{name} is not set up; run: dbhub setup {name}")
+        prefix = f"DBHUB_{name.upper()}_"
+        for field in ("host", "port", "database", "user", "password"):
+            env[prefix + field.upper()] = str(db[field])
+        blocks.append(source_block(name, db, prefix))
+    write_config("# Generated by ~/.local/bin/dbhub from the Keychain at every start; "
+                 "change databases with `dbhub setup`.\n\n" + "\n".join(blocks))
+    folder, npx = find_node()
+    env["PATH"] = folder + os.pathsep + env.get("PATH", "")
+    os.chdir(CONFIG_DIR)
+    os.execve(npx, [npx, "-y", "@bytebase/dbhub@latest", "--transport", "stdio",
+                    "--config", str(CONFIG)], env)
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        serve()
+    elif len(args) == 2 and args[0] == "setup":
+        setup(args[1])
+    elif len(args) == 2 and args[0] == "remove":
+        remove(args[1])
+    elif args == ["list"]:
+        list_databases()
+    else:
+        sys.exit(USAGE)
+
+
+main()

@@ -1,7 +1,6 @@
 {
   "claudeGithubUrl": "https://api.githubcopilot.com/mcp/",
   "mcpServers": {
-    "mysql-dev": {"command": ".local/bin/mysql-mcp", "args": ["dev"]},
-    "mysql-prod": {"command": ".local/bin/mysql-mcp", "args": ["prod"]}
+    "dbhub": {"command": ".local/bin/dbhub", "args": []}
   }
 }

@@ -38,7 +38,7 @@ modifier_cases "claude settings.json" "sh $T/claude.sh" "$T/claude.json" \
   "jq -e '.spinnerTipsEnabled==false and .enabledPlugins[\"mine@local\"]==true and .extraKnownMarketplaces[\"mine\"].source.repo==\"me/mine\" and (.allowedMcpServers|map(select(.serverName==\"local\"))|length)==1 and (.hooks.PreToolUse|length)==4'"
 
 check "connector allowlist entries are not owned: a removed Slack entry stays removed" \
-  "jq '.allowedMcpServers=[{\"serverUrl\":\"https://mcp.slack.com/mcp\"}]' $T/claude.json | sh $T/claude.sh | jq -e '(.allowedMcpServers|map(.serverUrl // .serverName)|sort)==[\"https://api.githubcopilot.com/mcp/\",\"https://mcp.atlassian.com/v2/mcp\",\"https://mcp.datadoghq.com/v1/mcp\",\"https://mcp.slack.com/mcp\",\"mysql-dev\",\"mysql-prod\"]' >/dev/null && jq '.allowedMcpServers=[]' $T/claude.json | sh $T/claude.sh | jq -e '.allowedMcpServers|map(.serverUrl)|index(\"https://mcp.slack.com/mcp\")==null' >/dev/null"
+  "jq '.allowedMcpServers=[{\"serverUrl\":\"https://mcp.slack.com/mcp\"}]' $T/claude.json | sh $T/claude.sh | jq -e '(.allowedMcpServers|map(.serverUrl // .serverName)|sort)==[\"dbhub\",\"https://api.githubcopilot.com/mcp/\",\"https://mcp.atlassian.com/v2/mcp\",\"https://mcp.datadoghq.com/v1/mcp\",\"https://mcp.slack.com/mcp\"]' >/dev/null && jq '.allowedMcpServers=[]' $T/claude.json | sh $T/claude.sh | jq -e '.allowedMcpServers|map(.serverUrl)|index(\"https://mcp.slack.com/mcp\")==null' >/dev/null"
 
 check "Datadog: connector denied, plugin site set, plugin off at user level; other denies and env kept" \
   "jq '.deniedMcpServers=[{\"serverName\":\"x\"}] | .env={\"A\":\"1\",\"DD_MCP_DOMAIN\":\"other\"} | .enabledPlugins[\"datadog@claude-plugins-official\"]=true' $T/claude.json | sh $T/claude.sh | jq -e '.deniedMcpServers==[{\"serverName\":\"x\"},{\"serverName\":\"claude.ai Datadog\"}] and .env==({\"A\":\"1\",\"DD_MCP_DOMAIN\":\"mcp.datadoghq.com\"}) and .enabledPlugins[\"datadog@claude-plugins-official\"]==false' >/dev/null"
@@ -82,15 +82,15 @@ PY
 $cfg < "$T/cfg-app" > "$T/cfg-app2"
 check "an owned app switched off is turned back on" "toml 'd[\"apps\"][\"connector_76869538009648d5b282a4bb21c3d157\"][\"enabled\"] is True' $T/cfg-app2 && ! toml 'd[\"apps\"][\"connector_76869538009648d5b282a4bb21c3d157\"][\"enabled\"] is True' $T/cfg-app"
 check "an app turned on outside the allowlist is kept" "toml 'd[\"apps\"][\"asdk_app_datadog\"][\"enabled\"] is True' $T/cfg-app2"
-check "missing config gets the owned MCP servers" "toml 'd[\"mcp_servers\"][\"mysql-dev\"][\"args\"]==[\"dev\"] and d[\"mcp_servers\"][\"mysql-prod\"][\"args\"]==[\"prod\"] and d[\"mcp_servers\"][\"mysql-prod\"][\"command\"].endswith(\"/.local/bin/mysql-mcp\")' $T/cfg-new"
+check "missing config gets the owned MCP server" "toml 'd[\"mcp_servers\"][\"dbhub\"][\"args\"]==[] and d[\"mcp_servers\"][\"dbhub\"][\"command\"].endswith(\"/.local/bin/dbhub\")' $T/cfg-new"
 # Codex's own `codex mcp add` writes the table inside the ZeroOps markers, with an env subtable.
-printf '%s[mcp_servers.mysql-dev]\ncommand = "x"\nargs = ["prod"]\n\n[mcp_servers.mysql-dev.env]\nA = "1"\n# ZEROOPS-END\n' "$fake_zeroops" > "$T/cfg-mcp"
+printf '%s[mcp_servers.dbhub]\ncommand = "x"\nargs = ["prod"]\n\n[mcp_servers.dbhub.env]\nA = "1"\n# ZEROOPS-END\n' "$fake_zeroops" > "$T/cfg-mcp"
 $cfg < "$T/cfg-mcp" > "$T/cfg-mcp2"
 check "an MCP server written inside the ZeroOps markers is moved out and repaired" \
-  "toml 'd[\"mcp_servers\"][\"mysql-dev\"][\"args\"]==[\"dev\"] and d[\"mcp_servers\"][\"mysql-dev\"][\"command\"].endswith(\"/.local/bin/mysql-mcp\")' $T/cfg-mcp2 && awk '/ZEROOPS-BEGIN/{z=1} /^\[mcp_servers.mysql-dev\]/{print z+0}' $T/cfg-mcp2 | grep -qx 0"
-check "an MCP server's env subtable is kept" "toml 'd[\"mcp_servers\"][\"mysql-dev\"][\"env\"]=={\"A\":\"1\"}' $T/cfg-mcp2 && $cfg < $T/cfg-mcp2 | cmp -s - $T/cfg-mcp2"
+  "toml 'd[\"mcp_servers\"][\"dbhub\"][\"args\"]==[] and d[\"mcp_servers\"][\"dbhub\"][\"command\"].endswith(\"/.local/bin/dbhub\")' $T/cfg-mcp2 && awk '/ZEROOPS-BEGIN/{z=1} /^\[mcp_servers.dbhub\]/{print z+0}' $T/cfg-mcp2 | grep -qx 0"
+check "an MCP server's env subtable is kept" "toml 'd[\"mcp_servers\"][\"dbhub\"][\"env\"]=={\"A\":\"1\"}' $T/cfg-mcp2 && $cfg < $T/cfg-mcp2 | cmp -s - $T/cfg-mcp2"
 check "an owned value spread over several lines fails loudly, without a traceback" \
-  "printf '[mcp_servers.mysql-dev]\ncommand = \"x\"\nargs = [\n  \"prod\",\n]\n' | $cfg 2> $T/err; test \$? -ne 0 && grep -q 'fix ~/.codex/config.toml by hand' $T/err && ! grep -q Traceback $T/err"
+  "printf '[mcp_servers.dbhub]\ncommand = \"x\"\nargs = [\n  \"prod\",\n]\n' | $cfg 2> $T/err; test \$? -ne 0 && grep -q 'fix ~/.codex/config.toml by hand' $T/err && ! grep -q Traceback $T/err"
 check "unparseable config fails loudly" "! printf '[a]\nx = 1\n[a]\n' | $cfg"
 check "unpaired ZeroOps marker fails loudly" "! printf '# ZEROOPS-BEGIN\n[otel]\n' | $cfg"
 
@@ -114,20 +114,16 @@ SH
 chmod +x "$M/bin/claude"
 mc(){ rm -f "$M/claude.log"; HOME="$M" PATH="$M/bin:$PATH" bash "$T/mcp.sh"; }
 printf '{"numStartups": 3, "mcpServers": {"mine": {"type": "stdio", "command": "x"}}}' > "$M/.claude.json"
-mc; check "missing servers are added through the CLI" "jq -e '.mcpServers[\"mysql-dev\"].args==[\"dev\"] and .mcpServers[\"mysql-prod\"].args==[\"prod\"] and (.mcpServers[\"mysql-prod\"].command|endswith(\"/.local/bin/mysql-mcp\"))' $M/.claude.json"
+mc; check "missing servers are added through the CLI" "jq -e '.mcpServers.dbhub | .type==\"stdio\" and .args==[] and (.command|endswith(\"/.local/bin/dbhub\"))' $M/.claude.json"
 check "other servers and app state are kept" "jq -e '.numStartups==3 and .mcpServers.mine.command==\"x\"' $M/.claude.json"
-jq '.mcpServers["mysql-dev"].env={"A":"1"} | .numStartups=4' "$M/.claude.json" > "$M/c" && mv "$M/c" "$M/.claude.json"
+jq '.mcpServers.dbhub.env={"A":"1"} | .numStartups=4' "$M/.claude.json" > "$M/c" && mv "$M/c" "$M/.claude.json"
 cp "$M/.claude.json" "$M/before"; mc
 check "conforming entries (extra env, app changes) cause no CLI call" "test ! -e $M/claude.log && cmp -s $M/before $M/.claude.json"
-jq '.mcpServers["mysql-prod"].args=["dev"]' "$M/.claude.json" > "$M/c" && mv "$M/c" "$M/.claude.json"; mc
-jq '.mcpServers["mysql-dev"].args=["prod"]' "$M/.claude.json" > "$M/c" && mv "$M/c" "$M/.claude.json"; mc
-check "a drifted entry keeps its other keys (env)" "jq -e '.mcpServers[\"mysql-dev\"].args==[\"dev\"] and .mcpServers[\"mysql-dev\"].env=={\"A\":\"1\"}' $M/.claude.json"
-jq '.mcpServers["mysql-prod"].args=["dev"]' "$M/.claude.json" > "$M/c" && mv "$M/c" "$M/.claude.json"; mc
-check "a drifted entry alone is replaced" "test \"\$(cat $M/claude.log | tr '\n' ' ')\" = 'remove mysql-prod add-json mysql-prod ' && jq -e '.mcpServers[\"mysql-prod\"].args==[\"prod\"]' $M/.claude.json"
+jq '.mcpServers.dbhub.args=["x"]' "$M/.claude.json" > "$M/c" && mv "$M/c" "$M/.claude.json"; mc
+check "a drifted entry alone is replaced, keeping its other keys (env)" "test \"\$(cat $M/claude.log | tr '\n' ' ')\" = 'remove dbhub add-json dbhub ' && jq -e '.mcpServers.dbhub.args==[] and .mcpServers.dbhub.env=={\"A\":\"1\"}' $M/.claude.json"
 mc; check "the repair is idempotent" "test ! -e $M/claude.log"
 rm "$M/.claude.json"; mc
-check "no ~/.claude.json yet: the CLI creates it" "jq -e '.mcpServers|keys==[\"github\",\"mysql-dev\",\"mysql-prod\"]' $M/.claude.json"
-
+check "no ~/.claude.json yet: the CLI creates it" "jq -e '.mcpServers|keys==[\"dbhub\",\"github\"]' $M/.claude.json"
 check "GitHub uses the official HTTP server and a helper without a static credential" \
   "jq -e '.mcpServers.github | .type==\"http\" and .url==\"https://api.githubcopilot.com/mcp/\" and (.headersHelper|length)>0 and (has(\"headers\")|not)' $M/.claude.json"
 jq '.mcpServers.github |= (.headersHelper="old" | .headers={"X-Mine":"yes"})' "$M/.claude.json" > "$M/c" && mv "$M/c" "$M/.claude.json"
@@ -135,7 +131,7 @@ cp "$M/.claude.json" "$M/before"; touch "$M/fail-once"
 check "a failed replacement restores the previous server and reports failure" \
   "! mc && jq -e --slurpfile before $M/before '.==\$before[0]' $M/.claude.json"
 mc
-check "repair keeps extra GitHub headers and leaves the MySQL servers alone" \
+check "repair keeps extra GitHub headers and leaves dbhub alone" \
   "jq -e '.mcpServers.github | .headersHelper!=\"old\" and .headers=={\"X-Mine\":\"yes\"}' $M/.claude.json && test \"\$(cat $M/claude.log | tr '\\n' ' ')\" = 'remove github add-json github '"
 mc; check "repaired GitHub server makes no further CLI calls" "test ! -e $M/claude.log"
 
@@ -161,36 +157,83 @@ check "empty token fails closed" "! headers > $M/out && test ! -s $M/out"
 rm "$M/token"
 check "signed-out gh emits no header" "! headers > $M/out && test ! -s $M/out"
 
-# --- mysql-mcp wrapper (security and npx stubbed on a throwaway HOME) ---------
-echo "mysql-mcp wrapper"
-W="$T/w"; mkdir -p "$W/bin" "$W/kc"
-# Stub `security`: `-i` reads one add-generic-password command from stdin and stores
-# its -w data per service, logging its arguments; find-generic-password prints that data.
-cat > "$W/bin/security" <<'SH'
-#!/bin/sh
-if [ "$1" = -i ]; then IFS= read -r cmd; echo "argv: $0 $*" >> "$HOME/security.log"; set -- $cmd; fi
-op=$1; shift
-while [ $# -gt 0 ]; do case "$1" in -s) svc=$2; shift ;; -w) data=${2:-}; [ -n "${2:-}" ] && shift ;; esac; shift; done
-case "$op" in
-  add-generic-password) printf '%s' "$data" > "$HOME/kc/$svc" ;;
-  find-generic-password) [ -f "$HOME/kc/$svc" ] && cat "$HOME/kc/$svc" ;;
-esac
-SH
-printf '#!/bin/sh\nenv | grep "^MYSQL_" | sort > "$HOME/npx.env"; echo "$@" > "$HOME/npx.args"\n' > "$W/bin/npx"
-chmod +x "$W/bin/security" "$W/bin/npx"
-mm(){ HOME="$W" PATH="$W/bin:$PATH" sh "$SRC/dot_local/bin/executable_mysql-mcp" "$@"; }
-check "an unknown environment is refused" "! mm staging 2>/dev/null"
-check "serving before setup fails and names the setup command" "! mm dev 2> $T/err && grep -q 'mysql-mcp setup dev' $T/err"
+# --- dbhub command (security, node and npx stubbed on a throwaway HOME) -------
+echo "dbhub command"
+W="$T/w"; mkdir -p "$W/bin" "$W/old" "$W/project"
+# Stub `security`: one file per (service, account); `-i` reads one command from stdin.
+# Every invocation's arguments are logged, to prove no value is ever passed as one.
+cat > "$W/bin/security" <<'PY'
+#!/usr/bin/env python3
+import os, shlex, sys
+from pathlib import Path
+home = Path(os.environ["HOME"]); store = home / "kc"; store.mkdir(exist_ok=True)
+args = sys.argv[1:]
+with open(home / "security.log", "a") as log:
+    log.write(" ".join(args) + "\n")
+if args == ["-i"]:
+    args = shlex.split(sys.stdin.readline())
+opts, i = {}, 1
+while i < len(args):
+    if args[i] in ("-s", "-a", "-l", "-w") and i + 1 < len(args):
+        opts[args[i]] = args[i + 1]; i += 2
+    else:
+        i += 1
+item = store / f"{opts.get('-s')}@{opts.get('-a')}"
+if args[0] == "add-generic-password":
+    item.write_text(opts["-w"])
+elif not item.exists():
+    sys.exit(44)
+elif args[0] == "find-generic-password":
+    print(item.read_text())
+elif args[0] == "delete-generic-password":
+    item.unlink()
+PY
+printf '#!/bin/sh\necho v22.11.0\n' > "$W/bin/node"
+printf '#!/bin/sh\npwd -P > "$HOME/npx.pwd"; echo "$@" > "$HOME/npx.args"; env | grep "^DBHUB_" | sort > "$HOME/npx.env"\n' > "$W/bin/npx"
+printf '#!/bin/sh\necho v20.18.0\n' > "$W/old/node"
+printf '#!/bin/sh\ntouch "$HOME/old-npx-used"\n' > "$W/old/npx"
+chmod +x "$W/bin/"* "$W/old/"*
+printf 'READONLY=true\n' > "$W/project/.env"
+dbh(){ HOME="$W" PATH="$W/bin:$PATH" /usr/bin/python3 "$SRC/dot_local/bin/executable_dbhub" "$@"; }
+gen="$W/.config/dbhub/dbhub.toml"
+gentoml(){ python3 -c 'import sys,tomllib; d=tomllib.load(open(sys.argv[2],"rb")); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1" "$gen"; }
+check "an unknown command shows the usage" "! dbh frob 2> $T/err && grep -q 'usage: dbhub' $T/err"
+check "serving with no database fails and names the setup command" "! dbh 2> $T/err && grep -q 'dbhub setup NAME' $T/err"
+check "a name outside lowercase letters, digits and _ is refused" "! printf 'mysql\n' | dbh setup Bad-Name 2>/dev/null && test -z \"\$(ls $W/kc)\""
 pw='p@ss "q" \x $(touch '"$W"'/pwned) 한글'
-printf 'db.internal\n\nshop\nme\n%s\n' "$pw" | mm setup dev 2>/dev/null
-check "setup stores everything in one Keychain item and writes no file" "test -s $W/kc/mysql-mcp-dev && test ! -e $W/.config/mysql-mcp"
-check "no value appears in a process's arguments" "! grep -q -e db.internal -e shop -e p@ss $W/security.log"
-mm dev
-check "serve exports every value exactly, never executing them" "test ! -e $W/pwned && grep -qx 'MYSQL_HOST=db.internal' $W/npx.env && grep -qx 'MYSQL_PORT=3306' $W/npx.env && grep -qx 'MYSQL_DATABASE=shop' $W/npx.env && grep -qx 'MYSQL_USER=me' $W/npx.env && grep -qxF \"MYSQL_PASSWORD=\$pw\" $W/npx.env"
-check "serve starts the pinned DBHub with the environment's config" "grep -q '@bytebase/dbhub@2.2.0 --transport stdio --config $W/.config/mysql-mcp/dev.toml' $W/npx.args"
-printf '\n3307\n\n\n\n' | mm setup dev 2>/dev/null; mm dev
-check "re-running setup keeps earlier answers, including the password" "grep -qx 'MYSQL_PORT=3307' $W/npx.env && grep -qx 'MYSQL_HOST=db.internal' $W/npx.env && grep -qxF \"MYSQL_PASSWORD=\$pw\" $W/npx.env"
-check "an empty answer with nothing stored is refused" "! printf 'h\n\nd\nu\n\n' | mm setup prod 2>/dev/null && test ! -e $W/kc/mysql-mcp-prod"
+printf 'mysql\ndb.internal\n\nshop\nme\n%s\n\nDev MySQL "quoted", needs WARP\nn\n' "$pw" | dbh setup mysql_dev 2>/dev/null
+printf 'mysql\nprod.internal\n3307\nshop\nreader\nprodpw\nrequire\n\n\n' | dbh setup mysql_prod 2>/dev/null
+check "setup writes only to the Keychain" "test -s $W/kc/dbhub-mysql_dev@dbhub && test -s $W/kc/dbhub@databases && test ! -e $W/.config/dbhub"
+check "no value ever appears in a process's arguments" "! grep -q -e db.internal -e prod.internal -e shop -e reader -e prodpw -e p@ss -e WARP $W/security.log"
+check "list shows names, types, modes and descriptions, never connection values" \
+  "dbh list > $T/out && grep -qxF \"\$(printf 'mysql_dev\tmysql\tread-write\tDev MySQL \"quoted\", needs WARP')\" $T/out && grep -qxF \"\$(printf 'mysql_prod\tmysql\tread-only\tmysql mysql_prod')\" $T/out && ! grep -q -e db.internal -e shop $T/out"
+(cd "$W/project" && dbh)
+check "serve generates a private config with placeholders only" \
+  "test \"\$(stat -f %Lp $gen)\" = 600 && ! grep -q -e db.internal -e prod.internal -e shop -e reader -e prodpw -e p@ss $gen && grep -qx 'host = \"\${DBHUB_MYSQL_DEV_HOST}\"' $gen"
+check "every database states read-only explicitly: dev writable by choice, prod read-only by default" \
+  "gentoml '[s[\"id\"] for s in d[\"sources\"]]==[\"mysql_dev\",\"mysql_prod\"] and {(t[\"source\"],t[\"name\"]):t.get(\"readonly\") for t in d[\"tools\"]}=={(\"mysql_dev\",\"execute_sql\"):False,(\"mysql_dev\",\"search_objects\"):None,(\"mysql_prod\",\"execute_sql\"):True,(\"mysql_prod\",\"search_objects\"):None}'"
+check "descriptions are escaped and sslmode is set only where chosen" \
+  "gentoml 'd[\"sources\"][0][\"description\"]==\"Dev MySQL \\\"quoted\\\", needs WARP\" and \"sslmode\" not in d[\"sources\"][0] and d[\"sources\"][1][\"sslmode\"]==\"require\" and all(s[\"lazy\"] for s in d[\"sources\"])'"
+check "serve passes every value exactly, never executing one" \
+  "test ! -e $W/pwned && grep -qx 'DBHUB_MYSQL_DEV_HOST=db.internal' $W/npx.env && grep -qx 'DBHUB_MYSQL_DEV_PORT=3306' $W/npx.env && grep -qx 'DBHUB_MYSQL_DEV_DATABASE=shop' $W/npx.env && grep -qx 'DBHUB_MYSQL_DEV_USER=me' $W/npx.env && grep -qxF \"DBHUB_MYSQL_DEV_PASSWORD=\$pw\" $W/npx.env && grep -qx 'DBHUB_MYSQL_PROD_PORT=3307' $W/npx.env"
+check "serve starts the latest DBHub from the config folder, away from a project's .env" \
+  "test \"\$(cat $W/npx.args)\" = '-y @bytebase/dbhub@latest --transport stdio --config $gen' && test \"\$(cat $W/npx.pwd)\" = \"\$(cd $W/.config/dbhub && pwd -P)\""
+rm "$W/npx.args"; HOME="$W" PATH="$W/old:$W/bin:$PATH" /usr/bin/python3 "$SRC/dot_local/bin/executable_dbhub"
+check "a Node.js older than 22.5 on PATH is skipped" "test -e $W/npx.args && test ! -e $W/old-npx-used"
+check "runs on macOS's own Python, which the command names directly" "head -1 $SRC/dot_local/bin/executable_dbhub | grep -qx '#!/usr/bin/python3'"
+printf '\n\n\n\n\n\n\n\n\n' | dbh setup mysql_dev 2>/dev/null; dbh
+check "re-running setup keeps every earlier answer, including the password and read-write" \
+  "grep -qxF \"DBHUB_MYSQL_DEV_PASSWORD=\$pw\" $W/npx.env && grep -qx 'DBHUB_MYSQL_DEV_HOST=db.internal' $W/npx.env && gentoml '[t.get(\"readonly\") for t in d[\"tools\"] if t[\"source\"]==\"mysql_dev\" and t[\"name\"]==\"execute_sql\"]==[False]'"
+check "a missing password with nothing stored is refused" \
+  "! printf 'postgres\nh\n\nd\nu\n\n\n\n\n' | dbh setup pg_x 2>/dev/null && test ! -e $W/kc/dbhub-pg_x@dbhub"
+printf 'postgres\npg.internal\n\nanalytics\nana\npgpw\n\n\n\n' | dbh setup pg_analytics 2>/dev/null; dbh
+check "the port defaults by type and a new database joins the list" \
+  "grep -qx 'DBHUB_PG_ANALYTICS_PORT=5432' $W/npx.env && dbh list | cut -f1 | tr '\n' ' ' | grep -qx 'mysql_dev mysql_prod pg_analytics '"
+dbh remove pg_analytics 2>/dev/null; dbh
+check "remove forgets a database and its Keychain item" \
+  "test ! -e $W/kc/dbhub-pg_analytics@dbhub && ! dbh list | grep -q pg_analytics && ! grep -q pg_analytics $gen"
+rm "$W/kc/dbhub-mysql_prod@dbhub"
+check "a listed database without its Keychain item stops the server and names the fix" "! dbh 2> $T/err && grep -q 'dbhub setup mysql_prod' $T/err"
 
 # --- ~/.config/zed/settings.json (JSONC) --------------------------------------
 python3 "$SRC/dot_config/zed/modify_settings.json" < /dev/null > "$T/zed.json"
@@ -337,6 +380,36 @@ cp "$settings" "$G/edited"
 check "release keeps user credentials and disabled plugin settings" \
   "release_github && cmp -s $G/edited $settings && jq -e '.enabledPlugins[\"github@claude-plugins-official\"]==false' $G/.claude/settings.json"
 
+echo "release (run_once_before_20261214 mysql-mcp)"
+R="$T/rel"; mkdir -p "$R/.local/bin" "$R/.config/mysql-mcp" "$R/.claude" "$R/.codex"
+mysql_rel="$SRC/run_once_before_20261214-release-mysql-mcp.py"
+py=$(python3 -c 'import sys; print(sys.executable)')
+rel(){ HOME="$R" PATH="$M/bin:$PATH" "$py" "$mysql_rel"; }
+git -C "$REPO" show 645e6c6:home/dot_local/bin/executable_mysql-mcp > "$R/.local/bin/mysql-mcp"
+git -C "$REPO" show 645e6c6:home/dot_config/mysql-mcp/dev.toml > "$R/.config/mysql-mcp/dev.toml"
+{ git -C "$REPO" show 645e6c6:home/dot_config/mysql-mcp/prod.toml; echo '# mine'; } > "$R/.config/mysql-mcp/prod.toml"
+printf '{"x":1,"allowedMcpServers":[{"serverName":"chrome-devtools"},{"serverName":"mysql-dev"},{"serverName":"mysql-prod"}]}\n' > "$R/.claude/settings.json"
+jq -n --arg c "$R/.local/bin/mysql-mcp" '{numStartups:3, mcpServers:{"mysql-dev":{type:"stdio",command:$c,args:["dev"],env:{A:"1"}}, "mysql-prod":{type:"stdio",command:"/elsewhere",args:["prod"]}, mine:{type:"stdio",command:"x"}}}' > "$R/.claude.json"
+printf 'model = "gpt"\n\n[mcp_servers.mysql-dev]\ncommand = "%s"\nargs = ["dev"]\n\n[mcp_servers.mysql-dev.env]\nA = "1"\n\n[[things]]\nname = "a"\n\n# my note\n[mcp_servers.mine]\ncommand = "x"\n\n%s[mcp_servers.mysql-prod]\ncommand = "%s"\nargs = ["prod"]\n# ZEROOPS-END\n' \
+  "$R/.local/bin/mysql-mcp" "$fake_zeroops" "$R/.local/bin/mysql-mcp" > "$R/.codex/config.toml"
+rel
+check "unchanged wrapper and config removed; an edited config kept" \
+  "test ! -e $R/.local/bin/mysql-mcp && test ! -e $R/.config/mysql-mcp/dev.toml && grep -q '# mine' $R/.config/mysql-mcp/prod.toml"
+check "allowlist: chezmoi's two entries removed, the rest kept" \
+  "jq -e '.x==1 and .allowedMcpServers==[{serverName:\"chrome-devtools\"}]' $R/.claude/settings.json"
+check "Claude: chezmoi's server removed through the CLI even with an env; a changed one kept" \
+  "grep -qx 'remove mysql-dev' $R/claude.log && jq -e '.numStartups==3 and (.mcpServers|keys)==[\"mine\",\"mysql-prod\"]' $R/.claude.json"
+printf 'model = "gpt"\n\n[[things]]\nname = "a"\n\n# my note\n[mcp_servers.mine]\ncommand = "x"\n\n%s# ZEROOPS-END\n' "$fake_zeroops" > "$T/codex-expected"
+check "Codex: both tables and the subtable removed line by line; comments, other tables, an array of tables and ZeroOps kept" \
+  "cmp -s $T/codex-expected $R/.codex/config.toml"
+cp -R "$R" "$T/rel2"; rel
+check "second run is a no-op" "diff -r $R $T/rel2"
+check "a machine that never had the setup is untouched" \
+  "mkdir -p $T/fresh && HOME=$T/fresh PATH=$M/bin:\$PATH $py $mysql_rel && test -z \"\$(ls -A $T/fresh)\""
+mkdir -p "$T/noclaude"; jq -n --arg c "$T/noclaude/.local/bin/mysql-mcp" '{mcpServers:{"mysql-dev":{type:"stdio",command:$c,args:["dev"]}}}' > "$T/noclaude/.claude.json"
+check "a Claude server to remove without the claude CLI fails, so the next apply retries" \
+  "! HOME=$T/noclaude PATH=/usr/bin:/bin $py $mysql_rel 2> $T/err && grep -q 'Cannot find the claude CLI' $T/err"
+
 # --- end-to-end chezmoi apply in a throwaway HOME ----------------------------
 echo "end-to-end apply"
 E="$T/e2e"; mkdir -p "$E/bin"; printf '#!/bin/sh\nexit 0\n' > "$E/bin/npx"; chmod +x "$E/bin/npx"
@@ -364,8 +437,8 @@ check "T3 deploys the browser instructions alongside the provider settings" \
   "cmp -s $SRC/private_dot_t3/claude-browser.md $E/.t3/claude-browser.md"
 check "Codex hooks deployed alongside ZeroOps SessionStart" "cmp -s $T/codex.json $E/.codex/hooks.json && test -x $E/.claude/hooks/chezmoi-guard.sh && test -x $E/.claude/hooks/gh-comment-attribution.sh"
 HOME="$E" chezmoi --source "$REPO" execute-template < "$SRC/dot_codex/modify_private_config.toml.tmpl" > "$T/cfg-e2e.py"
-check "Codex config: owned tables applied outside the ZeroOps block" "python3 $T/cfg-e2e.py < $T/cfg-in | cmp -s - $E/.codex/config.toml && grep -q '^command = \"$E/.local/bin/mysql-mcp\"' $E/.codex/config.toml"
-check "Claude MCP servers added and the wrapper deployed" "grep -qx 'claude mcp add-json --scope user mysql-dev {\"args\":\[\"dev\"\],\"command\":\"$E/.local/bin/mysql-mcp\",\"type\":\"stdio\"}' $T/installs.log && test -x $E/.local/bin/mysql-mcp && test -f $E/.config/mysql-mcp/prod.toml"
+check "Codex config: owned tables applied outside the ZeroOps block" "python3 $T/cfg-e2e.py < $T/cfg-in | cmp -s - $E/.codex/config.toml && grep -q '^command = \"$E/.local/bin/dbhub\"' $E/.codex/config.toml"
+check "Claude MCP server added and the dbhub command deployed" "grep -qx 'claude mcp add-json --scope user dbhub {\"args\":\[\],\"command\":\"$E/.local/bin/dbhub\",\"type\":\"stdio\"}' $T/installs.log && test -x $E/.local/bin/dbhub && test ! -e $E/.local/bin/mysql-mcp && test ! -e $E/.config/mysql-mcp"
 check "missing always-on plugins are installed with each tool's CLI" \
   "grep -qx 'claude plugin install atlassian@claude-plugins-official --scope user' $T/installs.log && grep -qx 'codex plugin add github@openai-curated-remote' $T/installs.log && ! grep -q 'marketplace' $T/installs.log"
 check "global instructions linked for Claude and Codex" "test \"\$(readlink $E/.claude/CLAUDE.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.codex/AGENTS.md)\" = ../.config/AGENTS.md && grep -q '^<premises_and_facts>' $E/.config/AGENTS.md"

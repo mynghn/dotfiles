@@ -29,18 +29,18 @@ The oh-my-zsh custom plugins (`zsh-syntax-highlighting`, `zsh-autosuggestions`, 
 ## Claude Code
 | File | Portable (owned) | Peripheral | Stale |
 |---|---|---|---|
-| `~/.claude/settings.json` | `statusLine`; `advisorModel`; own hooks (chezmoi-guard, gh-comment-attribution); sync flags; `allowedMcpServers` entries for GitHub’s MCP endpoint, the Atlassian and Datadog plugins and the `mysql-dev`/`mysql-prod` servers (unioned with the machine's); `deniedMcpServers` entry for the claude.ai Datadog connector; `env.DD_MCP_DOMAIN`; `enabledPlugins` for `.chezmoidata/plugins.json` (atlassian on; php-lsp, kotlin-lsp, bigquery-data-analytics, datadog off at user level) | other `env` keys (ZeroOps), other `allowedMcpServers` entries (claude.ai connectors such as Slack and Datadog, T3's chrome-devtools and local server; a repo allows others, such as Gmail, in its `.claude/settings.local.json`), other plugins and marketplaces, including the socar marketplace and its plugins | the slack plugin, which duplicates the claude.ai Slack connector |
+| `~/.claude/settings.json` | `statusLine`; `advisorModel`; own hooks (chezmoi-guard, gh-comment-attribution); sync flags; `allowedMcpServers` entries for GitHub’s MCP endpoint, the Atlassian and Datadog plugins and the `dbhub` server (unioned with the machine's); `deniedMcpServers` entry for the claude.ai Datadog connector; `env.DD_MCP_DOMAIN`; `enabledPlugins` for `.chezmoidata/plugins.json` (atlassian on; php-lsp, kotlin-lsp, bigquery-data-analytics, datadog off at user level) | other `env` keys (ZeroOps), other `allowedMcpServers` entries (claude.ai connectors such as Slack and Datadog, T3's chrome-devtools and local server; a repo allows others, such as Gmail, in its `.claude/settings.local.json`), other plugins and marketplaces, including the socar marketplace and its plugins | the slack plugin, which duplicates the claude.ai Slack connector |
 | `~/.claude/CLAUDE.md` (link to `~/.config/AGENTS.md`), `statusline.sh`, `hooks/*.sh` | Whole | — | — |
 | `~/.claude/keybindings.json` | — | — | The only binding is for Orca, so delete it |
 | `~/.local/bin/github-mcp-headers` | Whole file. Reads the active github.com credential from `gh` when Claude requests headers. | — | — |
-| `~/.claude.json` | User MCP servers via `claude mcp`. GitHub owns `type`, `url` and `headersHelper`. MySQL servers own `type`, `command` and `args`. | Everything else (app state, project trust, sign-in, usage counters, other servers) | 5 `.claude.json.backup.*` files |
+| `~/.claude.json` | User MCP servers via `claude mcp`. GitHub owns `type`, `url` and `headersHelper`. `dbhub` owns `type`, `command` and `args`. | Everything else (app state, project trust, sign-in, usage counters, other servers) | 5 `.claude.json.backup.*` files |
 | `~/.claude/settings.json.bak*` | — | — | Stale. They contain the old telemetry token. |
 
 ## Codex
 | File | Portable | Peripheral |
 |---|---|---|
 | `~/.codex/AGENTS.md` (link to `~/.config/AGENTS.md`) | Whole | — |
-| `~/.codex/config.toml` | Plugin switches (`_default` off; github, slack, google-drive, atlassian-rovo on) and account-app switches (`_default` off; GitHub, Slack, Google Drive, Atlassian on; Datadog and Data go per project); `command` and `args` of the `mysql-dev`/`mysql-prod` MCP servers | Everything else (trust entries, ZeroOps block, app-written settings, other plugin and marketplace tables, including socar's) |
+| `~/.codex/config.toml` | Plugin switches (`_default` off; github, slack, google-drive, atlassian-rovo on) and account-app switches (`_default` off; GitHub, Slack, Google Drive, Atlassian on; Datadog and Data go per project); `command` and `args` of the `dbhub` MCP server | Everything else (trust entries, ZeroOps block, app-written settings, other plugin and marketplace tables, including socar's) |
 | `~/.codex/memories/` | — | Whole |
 
 ## Skills
