@@ -42,7 +42,7 @@ def claude($args):
 def own:
   .providerInstances.claudeAgent |= claude("--no-chrome --append-system-prompt-file ~/.t3/claude-browser.md")
   | .providerInstances["claude-chrome"] |=
-      (claude("--chrome") | .displayName = "Claude w/ Chrome");
+      (claude("--chrome --append-system-prompt-file ~/.t3/claude-chrome.md") | .displayName = "Claude w/ Chrome");
 '
 
 if printf '%s' "$input" | jq -e "$own . == own" >/dev/null; then
