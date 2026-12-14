@@ -1,0 +1,9 @@
+#!/bin/bash
+# Install the Homebrew formulae in .chezmoidata/brew.json that are missing. Only
+# presence is owned: versions and upgrades are left to brew. Skipped without brew.
+set -uo pipefail
+command -v brew >/dev/null 2>&1 || exit 0
+for formula in{{ range .brew }} {{ . | quote }}{{ end }}; do
+  brew list --formula "$formula" >/dev/null 2>&1 || brew install --formula "$formula"
+done
+exit 0

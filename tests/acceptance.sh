@@ -201,7 +201,7 @@ check "an unknown command shows the usage" "! dbh frob 2> $T/err && grep -q 'usa
 check "serving with no database fails and names the setup command" "! dbh 2> $T/err && grep -q 'dbhub setup NAME' $T/err"
 check "a name outside lowercase letters, digits and _ is refused" "! printf 'mysql\n' | dbh setup Bad-Name 2>/dev/null && test -z \"\$(ls $W/kc)\""
 pw='p@ss "q" \x $(touch '"$W"'/pwned) 한글'
-printf 'mysql\ndb.internal\n\nshop\nme\n%s\n\nDev MySQL "quoted", needs WARP\nn\n' "$pw" | dbh setup mysql_dev 2>/dev/null
+printf 'mysql\ndb.internal\n\nshop\nme\n%s\n\nDev MySQL "quoted", needs WARP\nread-write\n' "$pw" | dbh setup mysql_dev 2>/dev/null
 printf 'mysql\nprod.internal\n3307\nshop\nreader\nprodpw\nrequire\n\n\n' | dbh setup mysql_prod 2> $T/setup-err
 check "setup explains what a description should and should not hold" "grep -q 'what the data is' $T/setup-err && grep -q 'Leave out' $T/setup-err"
 check "setup writes only to the Keychain" "test -s $W/kc/dbhub-mysql_dev@dbhub && test -s $W/kc/dbhub@databases && test ! -e $W/.config/dbhub"
@@ -283,7 +283,7 @@ def screen(data):
 
 dbhub, home = sys.argv[1], sys.argv[2]
 answers = ["mysql", "ko.internal", "", "shop", "me", "비밀\x7f번", "",
-           "한글데이터\x7f\x7f\x7f\x7f국 데이터", "y"]
+           "한글데이터\x7f\x7f\x7f\x7f국 데이터", ""]
 pid, fd = pty.fork()
 if pid == 0:
     os.execv("/usr/bin/python3", ["/usr/bin/python3", dbhub, "setup", "ko_db"])
@@ -315,11 +315,58 @@ shown = "description: 한국 데이터" in screen(log)
 print("stored:", stored, "shown:", shown)
 sys.exit(0 if stored and shown else 1)
 PY
-check "on a terminal, Backspace erases whole Korean characters, on screen and in the password" \
-  "HOME=$W PATH=$W/bin:\$PATH LANG=ko_KR.UTF-8 python3 $W/pty-setup.py $SRC/dot_local/bin/executable_dbhub $W"
+check "without gum, on a terminal, Backspace erases whole Korean characters, on screen and in the password" \
+  "HOME=$W PATH=$W/bin:/usr/bin:/bin LANG=ko_KR.UTF-8 python3 $W/pty-setup.py $SRC/dot_local/bin/executable_dbhub $W"
 dbh remove ko_db 2>/dev/null
 check "an answer that is not valid UTF-8 is refused, without a traceback" \
   "! printf 'mysql\n\377\376\n' | LANG=ko_KR.UTF-8 dbh setup bad_db 2> $T/err && grep -q 'not valid UTF-8' $T/err && ! grep -q Traceback $T/err && test ! -e $W/kc/dbhub-bad_db@dbhub"
+# With gum on PATH and a terminal, setup asks through gum. A stand-in gum replays
+# answers from $HOME/gum-answers and logs its arguments and stdin.
+mkdir -p "$W/gumbin"
+cat > "$W/gumbin/gum" <<'PY'
+#!/usr/bin/python3
+import json, os, sys
+home = os.environ["HOME"]
+prefill = "" if sys.stdin.isatty() else sys.stdin.read()
+with open(os.path.join(home, "gum.log"), "a") as log:
+    log.write(json.dumps({"args": sys.argv[1:], "stdin": prefill}, ensure_ascii=False) + "\n")
+with open(os.path.join(home, "gum-answers")) as f:
+    answers = json.load(f)
+answer = answers.pop(0)
+with open(os.path.join(home, "gum-answers"), "w") as f:
+    json.dump(answers, f)
+if isinstance(answer, int):
+    sys.exit(answer)
+print(prefill if answer == "=" else answer)
+PY
+cat > "$W/in-pty.py" <<'PY'
+import os, pty, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+while True:
+    try:
+        if not os.read(fd, 4096):
+            break
+    except OSError:
+        break
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) if hasattr(os, "waitstatus_to_exitcode") else os.waitpid(pid, 0)[1] >> 8)
+PY
+chmod +x "$W/gumbin/gum"
+gumsetup(){ printf '%s' "$1" > "$W/gum-answers"; rm -f "$W/gum.log"; HOME="$W" PATH="$W/gumbin:$W/bin:/usr/bin:/bin" /usr/bin/python3 "$W/in-pty.py" /usr/bin/python3 "$SRC/dot_local/bin/executable_dbhub" setup "$2"; }
+item(){ /usr/bin/python3 -c 'import json,sys; print(json.dumps(json.loads(bytes.fromhex(open(sys.argv[1]).read().strip()).decode()), ensure_ascii=False, sort_keys=True))' "$W/kc/dbhub-$1@dbhub"; }
+gumsetup '["postgres","pg.internal","=","an","u","비번","require","한국 데이터","read-only"]' pg_gum
+check "with gum, setup stores every answer, Korean included" \
+  "item pg_gum | jq -e '.type==\"postgres\" and .host==\"pg.internal\" and .port==5432 and .database==\"an\" and .user==\"u\" and .password==\"비번\" and .sslmode==\"require\" and .description==\"한국 데이터\" and .readonly==true'"
+check "with gum, the default port is prefilled on stdin and no value is ever an argument" \
+  "grep -F '\"stdin\": \"5432\"' $W/gum.log >/dev/null && ! jq -r '.args[]' $W/gum.log | grep -q -e pg.internal -e '^an$' -e '^u$' -e 비번 -e 한국"
+gumsetup '["postgres","=","=","=","=","","require","=","read-write"]' pg_gum
+check "with gum, rerunning prefills the current values, keeps a blank password and selects the current choices" \
+  "item pg_gum | jq -e '.host==\"pg.internal\" and .password==\"비번\" and .description==\"한국 데이터\" and .readonly==false' >/dev/null && grep -F '\"stdin\": \"pg.internal\"' $W/gum.log >/dev/null && jq -e -s '.[0].args | index(\"--selected\") as \$i | .[\$i+1]==\"postgres\"' $W/gum.log >/dev/null && ! jq -r .stdin $W/gum.log | grep -q 비번"
+check "with gum, Ctrl-C or Esc cancels setup and stores nothing; Esc never means read-write" \
+  "! gumsetup '[130]' gum_new && ! gumsetup '[\"mysql\",\"h\",\"=\",\"d\",\"u\",\"p\",\"\",\"\",1]' gum_new && test ! -e $W/kc/dbhub-gum_new@dbhub"
+dbh remove pg_gum 2>/dev/null
+
 check "a missing password with nothing stored is refused" \
   "! printf 'postgres\nh\n\nd\nu\n\n\n\n\n' | dbh setup pg_x 2>/dev/null && test ! -e $W/kc/dbhub-pg_x@dbhub"
 printf 'postgres\npg.internal\n\nanalytics\nana\npgpw\n\n\n\n' | dbh setup pg_analytics 2>/dev/null; dbh
@@ -506,10 +553,22 @@ mkdir -p "$T/noclaude"; jq -n --arg c "$T/noclaude/.local/bin/mysql-mcp" '{mcpSe
 check "a Claude server to remove without the claude CLI fails, so the next apply retries" \
   "! HOME=$T/noclaude PATH=/usr/bin:/bin $py $mysql_rel 2> $T/err && grep -q 'Cannot find the claude CLI' $T/err"
 
+# --- Homebrew formulae (brew stubbed) ----------------------------------------
+echo "brew formulae script"
+render "$SRC/run_after_brew.sh.tmpl" "$T/brew.sh"
+B="$T/brew"; mkdir -p "$B/bin"
+printf '#!/bin/sh\necho "$*" >> "%s/brew.log"\n[ "$1" = list ] && [ -e "%s/installed-$3" ]\n' "$B" "$B" > "$B/bin/brew"; chmod +x "$B/bin/brew"
+PATH="$B/bin:$PATH" bash "$T/brew.sh"
+check "a missing formula is installed" "grep -qx 'install --formula gum' $B/brew.log"
+touch "$B/installed-gum"; rm "$B/brew.log"; PATH="$B/bin:$PATH" bash "$T/brew.sh"
+check "an installed formula is left to brew" "! grep -q install $B/brew.log"
+check "no brew: nothing to do" "PATH=/usr/bin:/bin bash $T/brew.sh"
+
 # --- end-to-end chezmoi apply in a throwaway HOME ----------------------------
 echo "end-to-end apply"
 E="$T/e2e"; mkdir -p "$E/bin"; printf '#!/bin/sh\nexit 0\n' > "$E/bin/npx"; chmod +x "$E/bin/npx"
 for tool in claude codex; do printf '#!/bin/sh\necho "%s $*" >> "%s/installs.log"\n' "$tool" "$T" > "$E/bin/$tool"; chmod +x "$E/bin/$tool"; done
+printf '#!/bin/sh\necho "brew $*" >> "%s/installs.log"\n[ "$1" != list ]\n' "$T" > "$E/bin/brew"; chmod +x "$E/bin/brew"
 printf 'export MINE=1\n' > "$E/.zshrc"
 cz(){ HOME="$E" PATH="$E/bin:$PATH" chezmoi --source "$REPO" --exclude=externals --no-tty "$@" < /dev/null; }
 mkdir -p "$E/.t3/userdata"
@@ -534,6 +593,7 @@ check "T3 deploys the browser instructions alongside the provider settings" \
 check "Codex hooks deployed alongside ZeroOps SessionStart" "cmp -s $T/codex.json $E/.codex/hooks.json && test -x $E/.claude/hooks/chezmoi-guard.sh && test -x $E/.claude/hooks/gh-comment-attribution.sh"
 HOME="$E" chezmoi --source "$REPO" execute-template < "$SRC/dot_codex/modify_private_config.toml.tmpl" > "$T/cfg-e2e.py"
 check "Codex config: owned tables applied outside the ZeroOps block" "python3 $T/cfg-e2e.py < $T/cfg-in | cmp -s - $E/.codex/config.toml && grep -q '^command = \"$E/.local/bin/dbhub\"' $E/.codex/config.toml"
+check "missing Homebrew formulae are installed" "grep -qx 'brew install --formula gum' $T/installs.log"
 check "Claude MCP server added and the dbhub command deployed" "grep -qx 'claude mcp add-json --scope user dbhub {\"args\":\[\],\"command\":\"$E/.local/bin/dbhub\",\"type\":\"stdio\"}' $T/installs.log && test -x $E/.local/bin/dbhub && test ! -e $E/.local/bin/mysql-mcp && test ! -e $E/.config/mysql-mcp"
 check "missing always-on plugins are installed with each tool's CLI" \
   "grep -qx 'claude plugin install atlassian@claude-plugins-official --scope user' $T/installs.log && grep -qx 'codex plugin add github@openai-curated-remote' $T/installs.log && ! grep -q 'marketplace' $T/installs.log"

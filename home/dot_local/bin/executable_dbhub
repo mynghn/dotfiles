@@ -19,11 +19,16 @@ environment. Every database states read-only explicitly, and read-only is the de
 DBHub runs through `npx @bytebase/dbhub@latest`, from the config folder so that a
 project's .env file cannot reach it. macOS's own Python 3.9 runs this, because agent
 apps start it inside projects, where a version manager may pin another Python.
+
+On a terminal, setup asks through gum (installed by chezmoi) when it is on PATH,
+and through plain prompts otherwise. Current values reach gum on stdin, never as
+arguments.
 """
 import getpass
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import termios
@@ -40,6 +45,13 @@ NODE_MIN = (22, 5)
 NODE_FALLBACK = ["/opt/homebrew/bin", "/usr/local/bin"]
 USAGE = "usage: dbhub [setup NAME | remove NAME | list]"
 IUTF8 = getattr(termios, "IUTF8", 0x4000)  # Python 3.9 lacks the name; value from macOS <sys/termios.h>
+DESCRIPTION_HINT = (
+    "Shown to agents at the start of this database's tools (optional).\n"
+    "  Include: what the data is (service, main tables), the environment (e.g. prod\n"
+    "  replica, test data), what connecting needs (e.g. a VPN), any rules of use.\n"
+    "  Leave out: the name, type and read-only mode (added for you), and hosts,\n"
+    "  users or passwords (the description is not kept secret).")
+GUM = None  # gum's path while setup runs on a terminal that has gum
 
 
 def fail(message):
@@ -108,7 +120,31 @@ def read_line():
         fail("that answer is not valid UTF-8 text; run setup again")
 
 
-def ask(prompt, default=""):
+def gum(args, prefill=None):
+    """Run gum: its interface is drawn on the terminal, the answer comes on stdout.
+    Esc and Ctrl-C cancel setup."""
+    result = subprocess.run([GUM] + args, input=prefill, stdout=subprocess.PIPE,
+                            encoding="utf-8")
+    if result.returncode != 0:
+        fail("setup cancelled")
+    return result.stdout[:-1] if result.stdout.endswith("\n") else result.stdout
+
+
+def shown(prompt, answer):
+    """gum clears itself after each answer; keep a record of it on screen."""
+    sys.stderr.write(f"{prompt}: {answer}\n")
+
+
+def ask(prompt, default="", hint=""):
+    """A text answer. With gum the current value is prefilled and editable;
+    otherwise a blank answer keeps it."""
+    if GUM:
+        header = f"{prompt}\n{hint}" if hint else prompt
+        answer = gum(["input", "--header", header, "--char-limit", "0"], prefill=default).strip()
+        shown(prompt, answer)
+        return answer
+    if hint:
+        sys.stderr.write(f"{prompt}: {hint}\n")
     label = f"{prompt} [{default}]: " if default else f"{prompt}: "
     if not sys.stdin.isatty():
         sys.stderr.write(label)
@@ -127,15 +163,38 @@ def ask(prompt, default=""):
     return answer.strip() or default
 
 
-def ask_secret(prompt):
+def ask_secret(prompt, keep):
+    """A hidden answer; blank keeps the current one when `keep`."""
+    label = f"{prompt} (blank keeps the current one)" if keep else prompt
+    if GUM:
+        answer = gum(["input", "--password", "--header", label, "--char-limit", "0"], prefill="")
+        shown(prompt, "(kept)" if keep and not answer else "•" * 8)
+        return answer
     if not sys.stdin.isatty():
-        sys.stderr.write(prompt + ": ")
+        sys.stderr.write(label + ": ")
         sys.stderr.flush()
         return read_line()
     try:
-        return getpass.getpass(prompt + ": ")
+        return getpass.getpass(label + ": ")
     except UnicodeDecodeError:
         fail("that answer is not valid UTF-8 text; run setup again")
+
+
+def choose(prompt, options, default):
+    """One of `options`, a list of (label, value) pairs; `default` is a value."""
+    labels = dict(options)
+    current = next((label for label, value in options if value == default), None)
+    if GUM:
+        args = ["choose", "--header", prompt] + (["--selected", current] if current else [])
+        label = gum(args + list(labels))
+        if label not in labels:
+            fail("setup cancelled")
+        shown(prompt, label)
+        return labels[label]
+    answer = ask(f"{prompt} ({', '.join(labels)})", current or "")
+    if answer not in labels:
+        fail(f"choose one of: {', '.join(labels)}")
+    return labels[answer]
 
 
 def check_name(name):
@@ -146,9 +205,7 @@ def check_name(name):
 def setup(name):
     check_name(name)
     old = database(name) or {}
-    kind = ask("type (" + ", ".join(PORTS) + ")", old.get("type", ""))
-    if kind not in PORTS:
-        fail(f"unknown type {kind!r}")
+    kind = choose("type", [(t, t) for t in PORTS], old.get("type"))
     host = ask("host", old.get("host", ""))
     same_kind = old.get("type") == kind
     port = ask("port", str(old["port"] if same_kind and old.get("port") else PORTS[kind]))
@@ -156,28 +213,20 @@ def setup(name):
         fail("the port must be a number")
     db = ask("database", old.get("database", ""))
     user = ask("user", old.get("user", ""))
-    password = ask_secret("password" + (" [keep current]" if old.get("password") else ""))
+    password = ask_secret("password", keep=bool(old.get("password")))
     password = password or old.get("password", "")
-    sslmode = ask("sslmode (blank for the driver default, or disable, require, "
-                  "verify-ca, verify-full)", old.get("sslmode", ""))
-    if sslmode not in SSLMODES:
-        fail(f"unknown sslmode {sslmode!r}")
-    sys.stderr.write(
-        "Description, shown to agents at the start of this database's tools (optional).\n"
-        "  Include: what the data is (service, main tables), the environment (e.g. prod\n"
-        "  replica, test data), what connecting needs (e.g. a VPN), any rules of use.\n"
-        "  Leave out: the name, type and read-only mode (added for you), and hosts,\n"
-        "  users or passwords (the description is not kept secret).\n")
-    description = unicodedata.normalize("NFC", ask("description", old.get("description", "")))
-    readonly = ask("read-only? (y/n)", "n" if old.get("readonly") is False else "y").lower()
-    if readonly not in ("y", "yes", "n", "no"):
-        fail("answer y or n")
+    sslmode = choose("sslmode", [("driver default", "")] + [(m, m) for m in SSLMODES if m],
+                     old.get("sslmode", ""))
+    description = unicodedata.normalize(
+        "NFC", ask("description", old.get("description", ""), hint=DESCRIPTION_HINT))
+    readonly = choose("access", [("read-only", True), ("read-write", False)],
+                      old.get("readonly", True))
     if not (host and db and user and password):
         fail("host, database, user and password are required")
     keychain_write(f"dbhub-{name}", "dbhub", {
         "type": kind, "host": host, "port": int(port), "database": db, "user": user,
         "password": password, "sslmode": sslmode, "description": description,
-        "readonly": readonly.startswith("y")})
+        "readonly": readonly})
     listed = names()
     if name not in listed:
         keychain_write("dbhub", "databases", sorted(listed + [name]))
@@ -302,10 +351,12 @@ def serve():
 
 
 def main():
+    global GUM
     args = sys.argv[1:]
     if not args:
         serve()
     elif len(args) == 2 and args[0] == "setup":
+        GUM = shutil.which("gum") if sys.stdin.isatty() else None
         restore = utf8_terminal()
         try:
             setup(args[1])
