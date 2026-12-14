@@ -85,7 +85,8 @@ def database(name):
 
 def utf8_terminal():
     """On a terminal, make Backspace erase a whole UTF-8 character (such as Korean)
-    instead of one byte of it. Returns a function that restores the terminal."""
+    instead of one byte of it; the hidden password prompt relies on this. Returns a
+    function that restores the terminal."""
     if not sys.stdin.isatty():
         return lambda: None
     fd = sys.stdin.fileno()
@@ -108,9 +109,22 @@ def read_line():
 
 
 def ask(prompt, default=""):
-    sys.stderr.write(f"{prompt} [{default}]: " if default else f"{prompt}: ")
-    sys.stderr.flush()
-    return read_line().strip() or default
+    label = f"{prompt} [{default}]: " if default else f"{prompt}: "
+    if not sys.stdin.isatty():
+        sys.stderr.write(label)
+        sys.stderr.flush()
+        return read_line().strip() or default
+    # The terminal's own line editing erases one column per Backspace, which leaves
+    # half of every two-column Korean character on screen. readline (libedit) knows
+    # character widths. Imported only here: serving must never touch the terminal.
+    import readline  # noqa: F401
+    try:
+        answer = input(label)
+    except EOFError:
+        fail("setup cancelled")
+    except UnicodeDecodeError:
+        fail("that answer is not valid UTF-8 text; run setup again")
+    return answer.strip() or default
 
 
 def ask_secret(prompt):
@@ -295,6 +309,8 @@ def main():
         restore = utf8_terminal()
         try:
             setup(args[1])
+        except KeyboardInterrupt:
+            fail("setup cancelled")
         finally:
             restore()
     elif len(args) == 2 and args[0] == "remove":

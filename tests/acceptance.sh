@@ -225,36 +225,97 @@ check "runs on macOS's own Python, which the command names directly" "head -1 $S
 printf '\n\n\n\n\n\n\n\n\n' | dbh setup mysql_dev 2>/dev/null; dbh
 check "re-running setup keeps every earlier answer, including the password and read-write" \
   "grep -qxF \"DBHUB_MYSQL_DEV_PASSWORD=\$pw\" $W/npx.env && grep -qx 'DBHUB_MYSQL_DEV_HOST=db.internal' $W/npx.env && gentoml '[t.get(\"readonly\") for t in d[\"tools\"] if t[\"source\"]==\"mysql_dev\" and t[\"name\"]==\"execute_sql\"]==[False]'"
-# A real terminal under a Korean locale: Backspace after a Korean character must erase
-# the whole character, in the answers and in the hidden password alike.
+# A real terminal under a Korean locale: Backspace after Korean characters must erase
+# whole characters, both in what is stored and on screen (each takes two columns),
+# in the answers and in the hidden password alike.
 cat > "$W/pty-setup.py" <<'PY'
 import json, os, pty, select, sys, time
+import unicodedata
+
+def screen(data):
+    """Rows of a terminal after `data`: wide (Korean) characters take two cells, and
+    overwriting either half of one blanks the other half, as real terminals do."""
+    rows, row, col = [[]], 0, 0
+
+    def put(ch, width):
+        nonlocal col
+        line = rows[row]
+        line.extend([" "] * (col + width + 1 - len(line)))
+        for k in range(col, col + width):
+            if line[k] == "" and k > 0:
+                line[k - 1] = " "
+            if line[k + 1] == "":
+                line[k + 1] = " "
+        line[col] = ch
+        for k in range(col + 1, col + width):
+            line[k] = ""
+        col += width
+
+    text, i = data.decode("utf-8", "replace"), 0
+    while i < len(text):
+        c = text[i]
+        if c == "\x1b" and text[i + 1:i + 2] == "[":
+            j = i + 2
+            while j < len(text) and not "@" <= text[j] <= "~":
+                j += 1
+            n = int(text[i + 2:j]) if text[i + 2:j].isdigit() else 1
+            if text[j:j + 1] == "K":
+                del rows[row][col:]
+            elif text[j:j + 1] == "D":
+                col = max(0, col - n)
+            elif text[j:j + 1] == "C":
+                col += n
+            i = j + 1
+            continue
+        if c == "\b":
+            col = max(0, col - 1)
+        elif c == "\r":
+            col = 0
+        elif c == "\n":
+            row += 1
+            if row == len(rows):
+                rows.append([])
+        elif c >= " ":
+            put(c, 2 if unicodedata.east_asian_width(c) in "WF" else 1)
+        i += 1
+    return ["".join(line).rstrip() for line in rows]
+
+
 dbhub, home = sys.argv[1], sys.argv[2]
-answers = ["mysql", "ko.internal", "", "shop", "me", "비밀\x7f번", "", "한글\x7f국 데이터", "y"]
+answers = ["mysql", "ko.internal", "", "shop", "me", "비밀\x7f번", "",
+           "한글데이터\x7f\x7f\x7f\x7f국 데이터", "y"]
 pid, fd = pty.fork()
 if pid == 0:
     os.execv("/usr/bin/python3", ["/usr/bin/python3", dbhub, "setup", "ko_db"])
-out, deadline = b"", time.time() + 20
-for answer in answers:
-    while not out.rstrip(b" ").endswith(b":") and time.time() < deadline:
-        if select.select([fd], [], [], 0.2)[0]:
-            out += os.read(fd, 4096)
-    out = b""
-    os.write(fd, answer.encode() + b"\r")
-while time.time() < deadline:
+log, deadline = b"", time.time() + 20
+
+def read_some():
+    global log
     if select.select([fd], [], [], 0.2)[0]:
         try:
-            if not os.read(fd, 4096):
-                break
+            chunk = os.read(fd, 4096)
         except OSError:
-            break
-    elif os.waitpid(pid, os.WNOHANG)[0]:
+            return False
+        log += chunk
+        return bool(chunk)
+    return True
+
+for answer in answers:
+    start = len(log)
+    while not log[start:].rstrip(b" ").endswith(b":") and time.time() < deadline:
+        read_some()
+    os.write(fd, answer.encode() + b"\r")
+while time.time() < deadline and read_some():
+    if os.waitpid(pid, os.WNOHANG)[0]:
         break
 item = open(os.path.join(home, "kc", "dbhub-ko_db@dbhub")).read().strip()
 db = json.loads(bytes.fromhex(item).decode())
-sys.exit(0 if (db["description"], db["password"]) == ("한국 데이터", "비번") else 1)
+stored = (db["description"], db["password"]) == ("한국 데이터", "비번")
+shown = "description: 한국 데이터" in screen(log)
+print("stored:", stored, "shown:", shown)
+sys.exit(0 if stored and shown else 1)
 PY
-check "on a terminal, Backspace erases a whole Korean character, password included" \
+check "on a terminal, Backspace erases whole Korean characters, on screen and in the password" \
   "HOME=$W PATH=$W/bin:\$PATH LANG=ko_KR.UTF-8 python3 $W/pty-setup.py $SRC/dot_local/bin/executable_dbhub $W"
 dbh remove ko_db 2>/dev/null
 check "an answer that is not valid UTF-8 is refused, without a traceback" \
