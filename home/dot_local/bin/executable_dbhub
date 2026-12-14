@@ -26,6 +26,8 @@ import os
 import re
 import subprocess
 import sys
+import termios
+import unicodedata
 from pathlib import Path
 
 CONFIG_DIR = Path.home() / ".config" / "dbhub"
@@ -37,6 +39,7 @@ NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 NODE_MIN = (22, 5)
 NODE_FALLBACK = ["/opt/homebrew/bin", "/usr/local/bin"]
 USAGE = "usage: dbhub [setup NAME | remove NAME | list]"
+IUTF8 = getattr(termios, "IUTF8", 0x4000)  # Python 3.9 lacks the name; value from macOS <sys/termios.h>
 
 
 def fail(message):
@@ -80,24 +83,45 @@ def database(name):
 
 # --- setup, remove, list ----------------------------------------------------
 
+def utf8_terminal():
+    """On a terminal, make Backspace erase a whole UTF-8 character (such as Korean)
+    instead of one byte of it. Returns a function that restores the terminal."""
+    if not sys.stdin.isatty():
+        return lambda: None
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
+    attrs = termios.tcgetattr(fd)
+    attrs[0] |= IUTF8
+    termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    return lambda: termios.tcsetattr(fd, termios.TCSANOW, saved)
+
+
+def read_line():
+    """One answer from stdin, decoded as UTF-8 whatever the locale."""
+    raw = sys.stdin.buffer.readline()
+    if not raw:
+        fail("setup cancelled")
+    try:
+        return raw.decode("utf-8").rstrip("\n")
+    except UnicodeDecodeError:
+        fail("that answer is not valid UTF-8 text; run setup again")
+
+
 def ask(prompt, default=""):
     sys.stderr.write(f"{prompt} [{default}]: " if default else f"{prompt}: ")
     sys.stderr.flush()
-    line = sys.stdin.readline()
-    if not line:
-        fail("setup cancelled")
-    return line.rstrip("\n").strip() or default
+    return read_line().strip() or default
 
 
 def ask_secret(prompt):
-    if sys.stdin.isatty():
+    if not sys.stdin.isatty():
+        sys.stderr.write(prompt + ": ")
+        sys.stderr.flush()
+        return read_line()
+    try:
         return getpass.getpass(prompt + ": ")
-    sys.stderr.write(prompt + ": ")
-    sys.stderr.flush()
-    line = sys.stdin.readline()
-    if not line:
-        fail("setup cancelled")
-    return line.rstrip("\n")
+    except UnicodeDecodeError:
+        fail("that answer is not valid UTF-8 text; run setup again")
 
 
 def check_name(name):
@@ -130,7 +154,7 @@ def setup(name):
         "  replica, test data), what connecting needs (e.g. a VPN), any rules of use.\n"
         "  Leave out: the name, type and read-only mode (added for you), and hosts,\n"
         "  users or passwords (the description is not kept secret).\n")
-    description = ask("description", old.get("description", ""))
+    description = unicodedata.normalize("NFC", ask("description", old.get("description", "")))
     readonly = ask("read-only? (y/n)", "n" if old.get("readonly") is False else "y").lower()
     if readonly not in ("y", "yes", "n", "no"):
         fail("answer y or n")
@@ -208,13 +232,13 @@ def source_block(name, db, prefix):
 def write_config(text):
     CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
-        if CONFIG.read_text() == text:
+        if CONFIG.read_text(encoding="utf-8") == text:
             return
     except FileNotFoundError:
         pass
     tmp = CONFIG.with_name(f".dbhub.toml.{os.getpid()}")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as file:
+    with os.fdopen(fd, "w", encoding="utf-8") as file:
         file.write(text)
     os.replace(tmp, CONFIG)
 
@@ -268,7 +292,11 @@ def main():
     if not args:
         serve()
     elif len(args) == 2 and args[0] == "setup":
-        setup(args[1])
+        restore = utf8_terminal()
+        try:
+            setup(args[1])
+        finally:
+            restore()
     elif len(args) == 2 and args[0] == "remove":
         remove(args[1])
     elif args == ["list"]:

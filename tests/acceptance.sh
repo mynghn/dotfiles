@@ -225,6 +225,40 @@ check "runs on macOS's own Python, which the command names directly" "head -1 $S
 printf '\n\n\n\n\n\n\n\n\n' | dbh setup mysql_dev 2>/dev/null; dbh
 check "re-running setup keeps every earlier answer, including the password and read-write" \
   "grep -qxF \"DBHUB_MYSQL_DEV_PASSWORD=\$pw\" $W/npx.env && grep -qx 'DBHUB_MYSQL_DEV_HOST=db.internal' $W/npx.env && gentoml '[t.get(\"readonly\") for t in d[\"tools\"] if t[\"source\"]==\"mysql_dev\" and t[\"name\"]==\"execute_sql\"]==[False]'"
+# A real terminal under a Korean locale: Backspace after a Korean character must erase
+# the whole character, in the answers and in the hidden password alike.
+cat > "$W/pty-setup.py" <<'PY'
+import json, os, pty, select, sys, time
+dbhub, home = sys.argv[1], sys.argv[2]
+answers = ["mysql", "ko.internal", "", "shop", "me", "비밀\x7f번", "", "한글\x7f국 데이터", "y"]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv("/usr/bin/python3", ["/usr/bin/python3", dbhub, "setup", "ko_db"])
+out, deadline = b"", time.time() + 20
+for answer in answers:
+    while not out.rstrip(b" ").endswith(b":") and time.time() < deadline:
+        if select.select([fd], [], [], 0.2)[0]:
+            out += os.read(fd, 4096)
+    out = b""
+    os.write(fd, answer.encode() + b"\r")
+while time.time() < deadline:
+    if select.select([fd], [], [], 0.2)[0]:
+        try:
+            if not os.read(fd, 4096):
+                break
+        except OSError:
+            break
+    elif os.waitpid(pid, os.WNOHANG)[0]:
+        break
+item = open(os.path.join(home, "kc", "dbhub-ko_db@dbhub")).read().strip()
+db = json.loads(bytes.fromhex(item).decode())
+sys.exit(0 if (db["description"], db["password"]) == ("한국 데이터", "비번") else 1)
+PY
+check "on a terminal, Backspace erases a whole Korean character, password included" \
+  "HOME=$W PATH=$W/bin:\$PATH LANG=ko_KR.UTF-8 python3 $W/pty-setup.py $SRC/dot_local/bin/executable_dbhub $W"
+dbh remove ko_db 2>/dev/null
+check "an answer that is not valid UTF-8 is refused, without a traceback" \
+  "! printf 'mysql\n\377\376\n' | LANG=ko_KR.UTF-8 dbh setup bad_db 2> $T/err && grep -q 'not valid UTF-8' $T/err && ! grep -q Traceback $T/err && test ! -e $W/kc/dbhub-bad_db@dbhub"
 check "a missing password with nothing stored is refused" \
   "! printf 'postgres\nh\n\nd\nu\n\n\n\n\n' | dbh setup pg_x 2>/dev/null && test ! -e $W/kc/dbhub-pg_x@dbhub"
 printf 'postgres\npg.internal\n\nanalytics\nana\npgpw\n\n\n\n' | dbh setup pg_analytics 2>/dev/null; dbh
