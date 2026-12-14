@@ -6,7 +6,8 @@
 # in .chezmoidata/plugins.json (`on` true, `projectOnly` false; a repo's
 # .claude/settings.local.json turns those on), chezmoi's hook entries (the
 # entries whose command is one of chezmoi's own hook scripts), chezmoi's
-# allowedMcpServers entries (the servers of chezmoi's plugins), the
+# allowedMcpServers entries (the servers of chezmoi's plugins, and by name the
+# user-scope servers in .chezmoidata/mcp.json), the
 # deniedMcpServers entry for the claude.ai Datadog connector (the Datadog
 # plugin replaces it), and env.DD_MCP_DOMAIN (the Datadog plugin's site).
 # Everything else is peripheral and passes through: other plugins,
@@ -42,6 +43,9 @@ def owned_servers: [
   {"serverUrl": "https://mcp.atlassian.com/v2/mcp"},
   {"serverUrl": "https://api.githubcopilot.com/mcp/"},
   {"serverUrl": "https://mcp.datadoghq.com/v1/mcp"}
+{{- range $name, $_ := .mcpServers }},
+  {"serverName": {{ $name | quote }}}
+{{- end }}
 ];
 def denied_servers: [
   {"serverName": "claude.ai Datadog"}

@@ -5,7 +5,9 @@ Owned, by parsed key path (never by text): `plugins._default.enabled = false`
 and `apps._default.enabled = false`, `enabled = true` for the always-on plugins
 and account apps (connector IDs) in .chezmoidata/plugins.json. Plugin switches cover plugin
 bundles (skills, MCP servers); app switches decide which ChatGPT account apps
-reach the model. A trusted repo's .codex/config.toml can turn more on. Everything else passes
+reach the model. A trusted repo's .codex/config.toml can turn more on. Also owned: `command`
+and `args` of chezmoi's MCP servers in .chezmoidata/mcp.json (`mcp_servers.<name>`); their
+other keys, such as `env`, pass through. Everything else passes
 through: other keys in the same tables, other plugins and marketplaces, trust
 entries, app settings, and the ZeroOps block.
 
@@ -33,6 +35,12 @@ for plugin_id in DATA["on"]:
 OWNED[("apps", "_default")] = {"enabled": False}
 for app_id in DATA["apps"]:
     OWNED[("apps", app_id)] = {"enabled": True}
+{{- range $name, $s := .mcpServers }}
+OWNED[("mcp_servers", {{ $name | quote }})] = {
+    "command": {{ joinPath $.chezmoi.homeDir $s.command | quote }},
+    "args": json.loads(r'''{{ $s.args | toJson }}'''),
+}
+{{- end }}
 
 HEADER = re.compile(r"^\s*\[")
 
@@ -168,7 +176,11 @@ def main():
         sys.stdout.write(raw)
         return
     out = "".join(repair(lines, doc))
-    if not conforms(out.splitlines(keepends=True), tomllib.loads(out)):
+    try:
+        repaired = tomllib.loads(out)
+    except tomllib.TOMLDecodeError:
+        fail("repair produced invalid TOML (an owned value spans several lines?)")
+    if not conforms(out.splitlines(keepends=True), repaired):
         fail("repair did not converge")
     sys.stdout.write(out)
 
