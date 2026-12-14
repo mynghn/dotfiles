@@ -33,8 +33,8 @@ render "$SRC/dot_claude/modify_settings.json.tmpl" "$T/claude.sh"
 sh "$T/claude.sh" < /dev/null > "$T/claude.json"
 modifier_cases "claude settings.json" "sh $T/claude.sh" "$T/claude.json" \
   "jq '.spinnerTipsEnabled=false | .enabledPlugins[\"mine@local\"]=true | .extraKnownMarketplaces[\"mine\"].source={\"source\":\"github\",\"repo\":\"me/mine\"} | .allowedMcpServers += [{\"serverName\":\"local\"}] | .hooks.PreToolUse += [{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"~/.claude/hooks/mine.sh\"}]}]'" \
-  "jq '.statusLine.command=\"x\" | .advisorModel=\"opus\" | .enabledPlugins[\"github@claude-plugins-official\"]=false | .enabledPlugins[\"php-lsp@claude-plugins-official\"]=true'" \
-  "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .enabledPlugins[\"github@claude-plugins-official\"]==true and .enabledPlugins[\"php-lsp@claude-plugins-official\"]==false'" \
+  "jq '.statusLine.command=\"x\" | .advisorModel=\"opus\" | .enabledPlugins[\"atlassian@claude-plugins-official\"]=false | .enabledPlugins[\"php-lsp@claude-plugins-official\"]=true'" \
+  "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .enabledPlugins[\"atlassian@claude-plugins-official\"]==true and .enabledPlugins[\"php-lsp@claude-plugins-official\"]==false'" \
   "jq -e '.spinnerTipsEnabled==false and .enabledPlugins[\"mine@local\"]==true and .extraKnownMarketplaces[\"mine\"].source.repo==\"me/mine\" and (.allowedMcpServers|map(select(.serverName==\"local\"))|length)==1 and (.hooks.PreToolUse|length)==4'"
 
 check "connector allowlist entries are not owned: a removed Slack entry stays removed" \
@@ -104,7 +104,10 @@ cat > "$M/bin/claude" <<'SH'
 echo "$2 $5" >> "$HOME/claude.log"
 f="$HOME/.claude.json"; [ -f "$f" ] || echo '{}' > "$f"
 case "$2" in
-  add-json) jq --arg n "$5" --argjson v "$6" '.mcpServers[$n]=$v' "$f" > "$f.t" ;;
+  add-json)
+    if [ "$6" = - ]; then value=$(cat); else value=$6; fi
+    if [ -f "$HOME/fail-once" ]; then rm "$HOME/fail-once"; exit 1; fi
+    jq --arg n "$5" --argjson v "$value" '.mcpServers[$n]=$v' "$f" > "$f.t" ;;
   remove)   jq --arg n "$5" 'del(.mcpServers[$n])' "$f" > "$f.t" ;;
 esac && mv "$f.t" "$f"
 SH
@@ -123,7 +126,40 @@ jq '.mcpServers["mysql-prod"].args=["dev"]' "$M/.claude.json" > "$M/c" && mv "$M
 check "a drifted entry alone is replaced" "test \"\$(cat $M/claude.log | tr '\n' ' ')\" = 'remove mysql-prod add-json mysql-prod ' && jq -e '.mcpServers[\"mysql-prod\"].args==[\"prod\"]' $M/.claude.json"
 mc; check "the repair is idempotent" "test ! -e $M/claude.log"
 rm "$M/.claude.json"; mc
-check "no ~/.claude.json yet: the CLI creates it" "jq -e '.mcpServers|keys==[\"mysql-dev\",\"mysql-prod\"]' $M/.claude.json"
+check "no ~/.claude.json yet: the CLI creates it" "jq -e '.mcpServers|keys==[\"github\",\"mysql-dev\",\"mysql-prod\"]' $M/.claude.json"
+
+check "GitHub uses the official HTTP server and a helper without a static credential" \
+  "jq -e '.mcpServers.github | .type==\"http\" and .url==\"https://api.githubcopilot.com/mcp/\" and (.headersHelper|length)>0 and (has(\"headers\")|not)' $M/.claude.json"
+jq '.mcpServers.github |= (.headersHelper="old" | .headers={"X-Mine":"yes"})' "$M/.claude.json" > "$M/c" && mv "$M/c" "$M/.claude.json"
+cp "$M/.claude.json" "$M/before"; touch "$M/fail-once"
+check "a failed replacement restores the previous server and reports failure" \
+  "! mc && jq -e --slurpfile before $M/before '.==\$before[0]' $M/.claude.json"
+mc
+check "repair keeps extra GitHub headers and leaves the MySQL servers alone" \
+  "jq -e '.mcpServers.github | .headersHelper!=\"old\" and .headers=={\"X-Mine\":\"yes\"}' $M/.claude.json && test \"\$(cat $M/claude.log | tr '\\n' ' ')\" = 'remove github add-json github '"
+mc; check "repaired GitHub server makes no further CLI calls" "test ! -e $M/claude.log"
+
+# Run the configured helper with fake credentials, including a rotation between calls.
+mkdir -p "$M/.local/bin"
+render "$SRC/dot_local/bin/executable_github-mcp-headers.tmpl" "$M/.local/bin/github-mcp-headers"
+cat > "$M/bin/gh" <<'SH'
+#!/bin/sh
+[ "$*" = "auth token --hostname github.com" ] || exit 1
+cat "$HOME/token"
+SH
+chmod +x "$M/bin/gh" "$M/.local/bin/github-mcp-headers"
+helper=$(jq -r '.mcpServers.github.headersHelper' "$M/.claude.json")
+url=$(jq -r '.mcpServers.github.url' "$M/.claude.json")
+headers() { HOME="$M" PATH="$M/bin:$PATH" CLAUDE_CODE_MCP_SERVER_URL="${1:-$url}" sh -c "$helper"; }
+echo first > "$M/token"
+check "GitHub header uses gh" "headers | jq -e '.=={Authorization:\"Bearer first\"}'"
+echo second > "$M/token"
+check "the same helper picks up a new credential" "headers | jq -e '.=={Authorization:\"Bearer second\"}'"
+check "a different destination receives no header" "! headers https://example.org/ > $M/out && test ! -s $M/out"
+: > "$M/token"
+check "empty token fails closed" "! headers > $M/out && test ! -s $M/out"
+rm "$M/token"
+check "signed-out gh emits no header" "! headers > $M/out && test ! -s $M/out"
 
 # --- mysql-mcp wrapper (security and npx stubbed on a throwaway HOME) ---------
 echo "mysql-mcp wrapper"
@@ -218,22 +254,16 @@ modifier_cases "gitconfig" "sh $T/git.sh" "$T/gc" \
   "test \"\$(git config -f $T/o filter.lfs.required)\" = true && ! git config -f $T/o core.excludesfile && true" \
   "git config -f $T/o alias.co >/dev/null && true"
 
-# --- ~/.t3/userdata/settings.json (gh stubbed with a fake token) --------------
-mkdir -p "$T/ghbin"; printf '#!/bin/sh\necho gho_fake\n' > "$T/ghbin/gh"; chmod +x "$T/ghbin/gh"
-printf '#!/bin/sh\nPATH="%s:$PATH" exec sh "%s"\n' "$T/ghbin" "$SRC/private_dot_t3/private_userdata/modify_private_settings.json" > "$T/t3.sh"
-t3="sh $T/t3.sh"
+# --- ~/.t3/userdata/settings.json -------------------------------------------
+t3="sh $SRC/private_dot_t3/private_userdata/modify_private_settings.json"
 printf '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","usageAccess":"allowed"}}}\n' | $t3 > "$T/t3.json"
 modifier_cases "t3 settings.json" "$t3" "$T/t3.json" \
-  "jq '.chatWidth=3 | .providerInstances.codex={driver:\"codex\"} | .providerInstances[\"claude-chrome\"].config.binaryPath=\"local\" | (.providerInstances.claudeAgent,.providerInstances[\"claude-chrome\"]) |= (.environment += [{name:\"MINE\",value:\"1\"}] | .environment[0].sensitive=false)'" \
-  "jq '.providerInstances[\"claude-chrome\"].displayName=\"old\" | (.providerInstances.claudeAgent,.providerInstances[\"claude-chrome\"]) |= (.config.launchArgs=\"wrong\" | .environment[0] |= {name, value:\"\", sensitive:true, valueRedacted:true})'" \
-  "jq -e '.providerInstances | .claudeAgent.config.launchArgs==\"--no-chrome --append-system-prompt-file ~/.t3/claude-browser.md\" and .[\"claude-chrome\"].config.launchArgs==\"--chrome --append-system-prompt-file ~/.t3/claude-chrome.md\" and .[\"claude-chrome\"].displayName==\"Claude w/ Chrome\" and all((.claudeAgent,.[\"claude-chrome\"]); .driver==\"claudeAgent\" and ([.environment[] | select(.name==\"GITHUB_PERSONAL_ACCESS_TOKEN\")] | length==1 and .[0].value==\"gho_fake\" and .[0].sensitive==false and (.[0]|has(\"valueRedacted\")|not)))'" \
-  "jq -e '.chatWidth==3 and (.providerInstances | .codex=={driver:\"codex\"} and .claudeAgent.usageAccess==\"allowed\" and .[\"claude-chrome\"].config.binaryPath==\"local\" and all((.claudeAgent,.[\"claude-chrome\"]); any(.environment[]; .name==\"MINE\" and .value==\"1\")))'"
-no_gh="env PATH=/usr/bin:/bin sh $SRC/private_dot_t3/private_userdata/modify_private_settings.json"
-check "t3: no gh token passes through" "$no_gh < $T/p | cmp -s - $T/p"
-check "t3: signed out still configures Chrome without changing credentials" \
-  "$no_gh < $T/d | jq -e --slurpfile before $T/d '.providerInstances | .claudeAgent.config.launchArgs==\"--no-chrome --append-system-prompt-file ~/.t3/claude-browser.md\" and .[\"claude-chrome\"].config.launchArgs==\"--chrome --append-system-prompt-file ~/.t3/claude-chrome.md\" and map_values(.environment)==(\$before[0].providerInstances|map_values(.environment))'"
-check "t3: empty settings get both providers and tokens" \
-  "echo '{}' | $t3 | jq -e '.providerInstances | keys==[\"claude-chrome\",\"claudeAgent\"] and all(.[]; .driver==\"claudeAgent\" and .environment==[{name:\"GITHUB_PERSONAL_ACCESS_TOKEN\",value:\"gho_fake\"}])'"
+  "jq '.chatWidth=3 | .providerInstances.codex={driver:\"codex\"} | .providerInstances[\"claude-chrome\"].config.binaryPath=\"local\" | (.providerInstances.claudeAgent,.providerInstances[\"claude-chrome\"]) |= (.environment=[{name:\"MINE\",value:\"1\"},{name:\"GITHUB_PERSONAL_ACCESS_TOKEN\",value:\"\",sensitive:true,valueRedacted:true}])'" \
+  "jq '.providerInstances[\"claude-chrome\"].displayName=\"old\" | (.providerInstances.claudeAgent,.providerInstances[\"claude-chrome\"]) |= (.config.launchArgs=\"wrong\" | .driver=\"other\")'" \
+  "jq -e '.providerInstances | .claudeAgent.config.launchArgs==\"--no-chrome --append-system-prompt-file ~/.t3/claude-browser.md\" and .[\"claude-chrome\"].config.launchArgs==\"--chrome --append-system-prompt-file ~/.t3/claude-chrome.md\" and .[\"claude-chrome\"].displayName==\"Claude w/ Chrome\" and all((.claudeAgent,.[\"claude-chrome\"]); .driver==\"claudeAgent\")'" \
+  "jq -e --slurpfile before $T/p '.chatWidth==3 and (.providerInstances | .codex=={driver:\"codex\"} and .claudeAgent.usageAccess==\"allowed\" and .[\"claude-chrome\"].config.binaryPath==\"local\" and map_values(.environment)==(\$before[0].providerInstances|map_values(.environment)))'"
+check "t3: empty settings get both providers without credentials" \
+  "echo '{}' | $t3 | jq -e '.providerInstances | keys==[\"claude-chrome\",\"claudeAgent\"] and all(.[]; .driver==\"claudeAgent\" and (has(\"environment\")|not))'"
 check "t3: no settings file yet stays empty" "test -z \"\$($t3 < /dev/null)\""
 
 # --- ~/.config/AGENTS.md (global agent instructions) ------------------------
@@ -280,6 +310,33 @@ HOME="$G" python3 "$gmail_rel"
 check "gmail: an entry chezmoi did not write is kept" "jq -e '.allowedMcpServers[0].note==\"mine\"' $G/.claude/settings.json"
 check "gmail: missing settings file is fine" "HOME=$T/nohome python3 $gmail_rel"
 
+echo "release (GitHub credentials)"
+G="$T/github"; mkdir -p "$G/.claude" "$G/.t3/userdata"
+release_github() { HOME="$G" PATH="$M/bin:$PATH" python3 "$SRC/run_once_before_20261214-release-github-token.py"; }
+settings="$G/.t3/userdata/settings.json"
+cat > "$settings" <<'JSON'
+{"providerInstances":{
+  "claudeAgent":{"environment":[{"name":"GITHUB_PERSONAL_ACCESS_TOKEN","value":"owned"},{"name":"MINE","value":"keep"}]},
+  "claude-chrome":{"environment":[{"name":"GITHUB_PERSONAL_ACCESS_TOKEN","value":"owned","sensitive":false}]},
+  "other":{"environment":[{"name":"GITHUB_PERSONAL_ACCESS_TOKEN","value":"owned"}]}}}
+JSON
+printf '{"enabledPlugins":{"github@claude-plugins-official":true,"mine":true}}' > "$G/.claude/settings.json"
+cp "$settings" "$G/before"
+check "no gh credential leaves T3 intact and warns" "release_github 2>$G/warn && grep -q 'claudeAgent' $G/warn && cmp -s $G/before $settings"
+check "release removes only the previously enabled Claude GitHub switch" \
+  "jq -e '.enabledPlugins=={mine:true}' $G/.claude/settings.json"
+echo owned > "$G/token"
+release_github
+check "release removes both matching T3 tokens and preserves other variables and providers" \
+  "jq -e '.providerInstances | .claudeAgent.environment==[{name:\"MINE\",value:\"keep\"}] and .[\"claude-chrome\"].environment==[] and .other.environment[0].value==\"owned\"' $settings"
+cp "$settings" "$G/after"
+check "release is idempotent" "release_github && cmp -s $G/after $settings"
+jq '.providerInstances.claudeAgent.environment[0].value="different" | .providerInstances["claude-chrome"].environment[0].sensitive=true' "$G/before" > "$settings"
+printf '{"enabledPlugins":{"github@claude-plugins-official":false}}' > "$G/.claude/settings.json"
+cp "$settings" "$G/edited"
+check "release keeps user credentials and disabled plugin settings" \
+  "release_github && cmp -s $G/edited $settings && jq -e '.enabledPlugins[\"github@claude-plugins-official\"]==false' $G/.claude/settings.json"
+
 # --- end-to-end chezmoi apply in a throwaway HOME ----------------------------
 echo "end-to-end apply"
 E="$T/e2e"; mkdir -p "$E/bin"; printf '#!/bin/sh\nexit 0\n' > "$E/bin/npx"; chmod +x "$E/bin/npx"
@@ -287,12 +344,20 @@ for tool in claude codex; do printf '#!/bin/sh\necho "%s $*" >> "%s/installs.log
 printf 'export MINE=1\n' > "$E/.zshrc"
 cz(){ HOME="$E" PATH="$E/bin:$PATH" chezmoi --source "$REPO" --exclude=externals --no-tty "$@" < /dev/null; }
 mkdir -p "$E/.t3/userdata"
-cp "$T/ghbin/gh" "$E/bin/gh"
-printf '{}\n' > "$E/.t3/userdata/settings.json"
+cp "$M/bin/gh" "$E/bin/gh"
+cp "$G/before" "$E/.t3/userdata/settings.json"
+echo owned > "$E/token"
+mkdir -p "$E/.claude"
+printf '{"enabledPlugins":{"github@claude-plugins-official":true}}' > "$E/.claude/settings.json"
+printf '# >>> chezmoi:portable\nexport GITHUB_PERSONAL_ACCESS_TOKEN=old\n# <<< chezmoi:portable\nexport MINE=1\n' > "$E/.zshenv"
 mkdir -p "$E/.codex"
 printf '%s\n' "$zeroops" > "$E/.codex/hooks.json"
 cp "$T/cfg-in" "$E/.codex/config.toml"
 check "first apply succeeds without prompting" "cz apply"
+check "apply retires the GitHub plugin and both T3 tokens, and removes only the owned shell export" \
+  "jq -e '.enabledPlugins|has(\"github@claude-plugins-official\")|not' $E/.claude/settings.json && ! grep -q 'claude plugin install github@' $T/installs.log && jq -e '.providerInstances|.claudeAgent.environment==[{name:\"MINE\",value:\"keep\"}] and .[\"claude-chrome\"].environment==[]' $E/.t3/userdata/settings.json && ! grep -q GITHUB_PERSONAL_ACCESS_TOKEN $E/.zshenv && grep -qx 'export MINE=1' $E/.zshenv && test -x $E/.local/bin/github-mcp-headers"
+check "Claude routes GitHub comment tools to the attribution hook" \
+  "jq -e 'any(.hooks.PreToolUse[]; .matcher as \$m | (\"mcp__github__add_issue_comment\"|test(\$m)) and any(.hooks[]; .command|endswith(\"gh-comment-attribution.sh\")))' $E/.claude/settings.json && echo '{\"tool_name\":\"mcp__github__add_issue_comment\",\"tool_input\":{\"body\":\"hello\"}}' | HOME=$E $E/.claude/hooks/gh-comment-attribution.sh | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"'"
 check "T3 deploys the native Chrome preference for Claude w/ Chrome" \
   "cmp -s $SRC/private_dot_t3/claude-chrome.md $E/.t3/claude-chrome.md"
 check "T3 deploys the browser instructions alongside the provider settings" \
@@ -302,7 +367,7 @@ HOME="$E" chezmoi --source "$REPO" execute-template < "$SRC/dot_codex/modify_pri
 check "Codex config: owned tables applied outside the ZeroOps block" "python3 $T/cfg-e2e.py < $T/cfg-in | cmp -s - $E/.codex/config.toml && grep -q '^command = \"$E/.local/bin/mysql-mcp\"' $E/.codex/config.toml"
 check "Claude MCP servers added and the wrapper deployed" "grep -qx 'claude mcp add-json --scope user mysql-dev {\"args\":\[\"dev\"\],\"command\":\"$E/.local/bin/mysql-mcp\",\"type\":\"stdio\"}' $T/installs.log && test -x $E/.local/bin/mysql-mcp && test -f $E/.config/mysql-mcp/prod.toml"
 check "missing always-on plugins are installed with each tool's CLI" \
-  "grep -qx 'claude plugin install github@claude-plugins-official --scope user' $T/installs.log && grep -qx 'codex plugin add github@openai-curated-remote' $T/installs.log && ! grep -q 'marketplace' $T/installs.log"
+  "grep -qx 'claude plugin install atlassian@claude-plugins-official --scope user' $T/installs.log && grep -qx 'codex plugin add github@openai-curated-remote' $T/installs.log && ! grep -q 'marketplace' $T/installs.log"
 check "global instructions linked for Claude and Codex" "test \"\$(readlink $E/.claude/CLAUDE.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.codex/AGENTS.md)\" = ../.config/AGENTS.md && grep -q '^<premises_and_facts>' $E/.config/AGENTS.md"
 jq '.statusLine.command="x" | .advisorModel="opus" | .spinnerTipsEnabled=false' "$E/.claude/settings.json" > "$T/s" && mv "$T/s" "$E/.claude/settings.json"
 echo 'export MORE=2' >> "$E/.zshrc"

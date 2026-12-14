@@ -1,44 +1,18 @@
 #!/bin/sh
 # Partially manage T3 Code's ~/.t3/userdata/settings.json.
 #
-# Owned (overwritten every apply): both Claude providers' GITHUB_PERSONAL_ACCESS_TOKEN
-# environment variable, set to this machine's active `gh auth token`. T3 Code does
-# not pass shell exports such as ~/.zshenv's to the sessions it starts, so the
-# official Claude GitHub plugin (which reads this variable) needs it here.
-#
-# Owned within that entry: `value`, and that it is not marked sensitive. T3 Code
-# keeps a non-sensitive value in the file exactly as written, whereas a
-# sensitive one moves into its secret store and would show as drift on every
-# apply. Other keys T3 Code writes on the entry (e.g. "sensitive": false) pass
-# through. The file is 0600.
-#
-# Own both drivers and launch arguments, and the Chrome instance's name.
-# Without a gh token, leave both environment lists untouched.
+# Own both Claude drivers and launch arguments, and the Chrome instance's name.
+# Provider environments belong to T3 and the user.
 set -eu
 
 raw=$(cat; printf X)
 input=${raw%X}
 case "$input" in *[![:space:]]*) ;; *) printf '%s' "$input"; exit 0 ;; esac
 
-GH_PAT=$(gh auth token 2>/dev/null || true)
-export GH_PAT
-
 own='
-def owned_name: "GITHUB_PERSONAL_ACCESS_TOKEN";
 def claude($args):
   .driver = "claudeAgent"
-  | .config.launchArgs = $args
-  | if env.GH_PAT == "" then .
-    else .environment |= (
-      (. // [])
-      | if any(.[]; .name == owned_name)
-        then map(if .name == owned_name
-                 then .value = env.GH_PAT
-                      | if .sensitive == true then .sensitive = false else . end
-                      | del(.valueRedacted)
-                 else . end)
-        else . + [{"name": owned_name, "value": env.GH_PAT}] end)
-    end;
+  | .config.launchArgs = $args;
 def own:
   .providerInstances.claudeAgent |= claude("--no-chrome --append-system-prompt-file ~/.t3/claude-browser.md")
   | .providerInstances["claude-chrome"] |=

@@ -2,7 +2,6 @@
   "plugins": {
     "claude": {
       "on": [
-        "github@claude-plugins-official",
         "atlassian@claude-plugins-official"
       ],
       "projectOnly": [

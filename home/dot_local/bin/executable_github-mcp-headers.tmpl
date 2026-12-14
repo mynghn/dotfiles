@@ -1,0 +1,7 @@
+#!/bin/sh
+# Claude reads this JSON on connect and on authentication retry.
+set -eu
+[ "${CLAUDE_CODE_MCP_SERVER_URL:-}" = {{ .claudeGithubUrl | quote }} ] || exit 1
+token=$(gh auth token --hostname github.com)
+[ -n "$token" ] || exit 1
+printf '%s' "$token" | jq -Rs '{Authorization: ("Bearer " + .)}'

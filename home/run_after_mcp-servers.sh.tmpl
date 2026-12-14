@@ -1,23 +1,33 @@
 #!/bin/bash
-# Keep chezmoi's user-scope MCP servers (.chezmoidata/mcp.json) in Claude Code's
-# ~/.claude.json. Owned per server: type, command and args; other keys and other
-# servers are peripheral. The file is Claude's own state, so it is changed only
-# through Claude's CLI, and only when an entry is missing or differs. `add-json`
-# refuses to overwrite, so a differing entry is removed and re-added with its
-# other keys (such as env) kept.
-# Codex's servers are owned by the config.toml modifier.
-set -uo pipefail
+# Claude owns ~/.claude.json. Use its CLI only when a managed field differs.
+# Send existing server options over stdin so secrets stay out of process arguments.
+set -euo pipefail
 command -v claude >/dev/null 2>&1 || exit 0
 
 file="$HOME/.claude.json"
+ensure_server() {
+  local name=$1 own=$2 have="" desired
+  if [ -f "$file" ]; then
+    have=$(jq -c --arg n "$name" '.mcpServers[$n] // empty' "$file")
+  fi
+  if [ -z "$have" ]; then
+    claude mcp add-json --scope user "$name" "$own" >/dev/null
+    return
+  fi
+  if jq -e --argjson own "$own" '. + $own == .' <<<"$have" >/dev/null; then
+    return
+  fi
+
+  desired=$(jq -c --argjson own "$own" '. + $own' <<<"$have")
+  claude mcp remove --scope user "$name" >/dev/null
+  if ! claude mcp add-json --scope user "$name" - <<<"$desired" >/dev/null; then
+    echo "Failed to update Claude MCP server $name, restoring its previous settings" >&2
+    claude mcp add-json --scope user "$name" - <<<"$have" >/dev/null
+    return 1
+  fi
+}
+
 {{ range $name, $s := .mcpServers -}}
-own={{ dict "type" "stdio" "command" (joinPath $.chezmoi.homeDir $s.command) "args" $s.args | toJson | squote }}
-have=$(jq -c --arg n {{ $name | quote }} '.mcpServers[$n] // empty' "$file" 2>/dev/null)
-if [ -z "$have" ]; then
-  claude mcp add-json --scope user {{ $name | quote }} "$own" >/dev/null
-elif ! jq -e --argjson own "$own" '. + $own == .' <<<"$have" >/dev/null; then
-  claude mcp remove --scope user {{ $name | quote }} >/dev/null
-  claude mcp add-json --scope user {{ $name | quote }} "$(jq -c --argjson own "$own" '. + $own' <<<"$have")" >/dev/null
-fi
+ensure_server {{ $name | quote }} {{ dict "type" "stdio" "command" (joinPath $.chezmoi.homeDir $s.command) "args" $s.args | toJson | squote }}
 {{ end -}}
-exit 0
+ensure_server github {{ dict "type" "http" "url" .claudeGithubUrl "headersHelper" "\"$HOME/.local/bin/github-mcp-headers\"" | toJson | squote }}

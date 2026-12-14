@@ -9,7 +9,7 @@ The rules are in [design.md](design.md). Every file may keep peripheral parts.
 | File | Portable (owned) | Peripheral | Stale |
 |---|---|---|---|
 | `~/.zshrc` | oh-my-zsh setup (`ZSH`, empty theme, `plugins=(git zsh-syntax-highlighting zsh-autosuggestions fast-syntax-highlighting)`), `starship init` | Toolchain installer lines (sdkman, nvm, pyenv, phpenv/phpbrew + PHP build options, maven, deno, gcloud, bun), `BUF_TOKEN`, AWS SSO helper + kubectl-prod/dev aliases, the `gh()` mynghn account router | About 70 lines of commented-out oh-my-zsh template |
-| `~/.zshenv` | `brew shellenv`; `GITHUB_PERSONAL_ACCESS_TOKEN=$(gh auth token)` (the active gh account; it ships with the owned GitHub plugin) | Work secrets (`SOCAR_DB_*`, `ACCOUNTS_DRIVER_LICENSE_TOKEN`), `TEMPORAL_TARGET`,  | `CODEX_GITHUB_PERSONAL_ACCESS_TOKEN` (no consumer left; plaintext PAT, so revoke it) |
+| `~/.zshenv` | `brew shellenv` | Work secrets (`SOCAR_DB_*`, `ACCOUNTS_DRIVER_LICENSE_TOKEN`), `TEMPORAL_TARGET`,  | `CODEX_GITHUB_PERSONAL_ACCESS_TOKEN` (no consumer left; plaintext PAT, so revoke it) |
 | `~/.zprofile` | — | JetBrains Toolbox and pipx PATH lines | `brew shellenv` duplicated from `.zshenv` |
 | `~/.profile`, `~/.bash_profile` | — | deno and sdkman installer lines | — |
 
@@ -29,10 +29,11 @@ The oh-my-zsh custom plugins (`zsh-syntax-highlighting`, `zsh-autosuggestions`, 
 ## Claude Code
 | File | Portable (owned) | Peripheral | Stale |
 |---|---|---|---|
-| `~/.claude/settings.json` | `statusLine`; `advisorModel`; own hooks (chezmoi-guard, gh-comment-attribution); sync flags; `allowedMcpServers` entries for the GitHub, Atlassian and Datadog plugins and the `mysql-dev`/`mysql-prod` servers (unioned with the machine's); `deniedMcpServers` entry for the claude.ai Datadog connector; `env.DD_MCP_DOMAIN`; `enabledPlugins` for `.chezmoidata/plugins.json` (github and atlassian on; php-lsp, kotlin-lsp, bigquery-data-analytics, datadog off at user level) | other `env` keys (ZeroOps), other `allowedMcpServers` entries (claude.ai connectors such as Slack and Datadog, T3's chrome-devtools and local server; a repo allows others, such as Gmail, in its `.claude/settings.local.json`), other plugins and marketplaces, including the socar marketplace and its plugins | the slack plugin, which duplicates the claude.ai Slack connector |
+| `~/.claude/settings.json` | `statusLine`; `advisorModel`; own hooks (chezmoi-guard, gh-comment-attribution); sync flags; `allowedMcpServers` entries for GitHub’s MCP endpoint, the Atlassian and Datadog plugins and the `mysql-dev`/`mysql-prod` servers (unioned with the machine's); `deniedMcpServers` entry for the claude.ai Datadog connector; `env.DD_MCP_DOMAIN`; `enabledPlugins` for `.chezmoidata/plugins.json` (atlassian on; php-lsp, kotlin-lsp, bigquery-data-analytics, datadog off at user level) | other `env` keys (ZeroOps), other `allowedMcpServers` entries (claude.ai connectors such as Slack and Datadog, T3's chrome-devtools and local server; a repo allows others, such as Gmail, in its `.claude/settings.local.json`), other plugins and marketplaces, including the socar marketplace and its plugins | the slack plugin, which duplicates the claude.ai Slack connector |
 | `~/.claude/CLAUDE.md` (link to `~/.config/AGENTS.md`), `statusline.sh`, `hooks/*.sh` | Whole | — | — |
 | `~/.claude/keybindings.json` | — | — | The only binding is for Orca, so delete it |
-| `~/.claude.json` | `type`, `command` and `args` of the user-scope MCP servers in `.chezmoidata/mcp.json`, changed only through `claude mcp` | Everything else (app state, project trust, sign-in, usage counters, other servers) | 5 `.claude.json.backup.*` files |
+| `~/.local/bin/github-mcp-headers` | Whole file. Reads the active github.com credential from `gh` when Claude requests headers. | — | — |
+| `~/.claude.json` | User MCP servers via `claude mcp`. GitHub owns `type`, `url` and `headersHelper`. MySQL servers own `type`, `command` and `args`. | Everything else (app state, project trust, sign-in, usage counters, other servers) | 5 `.claude.json.backup.*` files |
 | `~/.claude/settings.json.bak*` | — | — | Stale. They contain the old telemetry token. |
 
 ## Codex
@@ -47,6 +48,11 @@ The oh-my-zsh custom plugins (`zsh-syntax-highlighting`, `zsh-autosuggestions`, 
 |---|---|---|
 | `grpcurl` (chezmoi source) | Whole | — |
 | `.skill-lock.json` | archify and find-skills entries | Other entries (ad hoc `find-skills` installs) |
+
+## T3 Code
+| File | Portable | Peripheral |
+|---|---|---|
+| `~/.t3/userdata/settings.json` | Driver and launch arguments for both Claude providers, plus the Chrome provider’s display name | All provider environments and other settings |
 
 ## Other coding agents
 Gemini, Cursor, Copilot, Droid, Grok, Kimi, pi, omp, OpenClaude, Command Code, Hermes, Amp, Devin and Muse contain **only Orca's hook wiring**, written on 2026-07-30 with a `.bak` beside each file, plus their own app and auth state. Nothing in them is user-authored.
