@@ -124,7 +124,13 @@ def setup(name):
                   "verify-ca, verify-full)", old.get("sslmode", ""))
     if sslmode not in SSLMODES:
         fail(f"unknown sslmode {sslmode!r}")
-    description = ask("description, shown to agents", old.get("description") or f"{kind} {name}")
+    sys.stderr.write(
+        "Description, shown to agents at the start of this database's tools (optional).\n"
+        "  Include: what the data is (service, main tables), the environment (e.g. prod\n"
+        "  replica, test data), what connecting needs (e.g. a VPN), any rules of use.\n"
+        "  Leave out: the name, type and read-only mode (added for you), and hosts,\n"
+        "  users or passwords (the description is not kept secret).\n")
+    description = ask("description", old.get("description", ""))
     readonly = ask("read-only? (y/n)", "n" if old.get("readonly") is False else "y").lower()
     if readonly not in ("y", "yes", "n", "no"):
         fail("answer y or n")
@@ -171,7 +177,10 @@ def source_block(name, db, prefix):
     lines = [
         "[[sources]]",
         f"id = {toml_string(name)}",
-        f"description = {toml_string(db.get('description') or name)}",
+    ]
+    if db.get("description"):
+        lines.append(f"description = {toml_string(db['description'])}")
+    lines += [
         f"type = {toml_string(db['type'])}",
     ]
     lines += [f'{field} = "${{{prefix}{field.upper()}}}"'

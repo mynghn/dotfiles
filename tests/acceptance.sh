@@ -202,18 +202,19 @@ check "serving with no database fails and names the setup command" "! dbh 2> $T/
 check "a name outside lowercase letters, digits and _ is refused" "! printf 'mysql\n' | dbh setup Bad-Name 2>/dev/null && test -z \"\$(ls $W/kc)\""
 pw='p@ss "q" \x $(touch '"$W"'/pwned) 한글'
 printf 'mysql\ndb.internal\n\nshop\nme\n%s\n\nDev MySQL "quoted", needs WARP\nn\n' "$pw" | dbh setup mysql_dev 2>/dev/null
-printf 'mysql\nprod.internal\n3307\nshop\nreader\nprodpw\nrequire\n\n\n' | dbh setup mysql_prod 2>/dev/null
+printf 'mysql\nprod.internal\n3307\nshop\nreader\nprodpw\nrequire\n\n\n' | dbh setup mysql_prod 2> $T/setup-err
+check "setup explains what a description should and should not hold" "grep -q 'what the data is' $T/setup-err && grep -q 'Leave out' $T/setup-err"
 check "setup writes only to the Keychain" "test -s $W/kc/dbhub-mysql_dev@dbhub && test -s $W/kc/dbhub@databases && test ! -e $W/.config/dbhub"
 check "no value ever appears in a process's arguments" "! grep -q -e db.internal -e prod.internal -e shop -e reader -e prodpw -e p@ss -e WARP $W/security.log"
 check "list shows names, types, modes and descriptions, never connection values" \
-  "dbh list > $T/out && grep -qxF \"\$(printf 'mysql_dev\tmysql\tread-write\tDev MySQL \"quoted\", needs WARP')\" $T/out && grep -qxF \"\$(printf 'mysql_prod\tmysql\tread-only\tmysql mysql_prod')\" $T/out && ! grep -q -e db.internal -e shop $T/out"
+  "dbh list > $T/out && grep -qxF \"\$(printf 'mysql_dev\tmysql\tread-write\tDev MySQL \"quoted\", needs WARP')\" $T/out && grep -qxF \"\$(printf 'mysql_prod\tmysql\tread-only\t')\" $T/out && ! grep -q -e db.internal -e shop $T/out"
 (cd "$W/project" && dbh)
 check "serve generates a private config with placeholders only" \
   "test \"\$(stat -f %Lp $gen)\" = 600 && ! grep -q -e db.internal -e prod.internal -e shop -e reader -e prodpw -e p@ss $gen && grep -qx 'host = \"\${DBHUB_MYSQL_DEV_HOST}\"' $gen"
 check "every database states read-only explicitly: dev writable by choice, prod read-only by default" \
   "gentoml '[s[\"id\"] for s in d[\"sources\"]]==[\"mysql_dev\",\"mysql_prod\"] and {(t[\"source\"],t[\"name\"]):t.get(\"readonly\") for t in d[\"tools\"]}=={(\"mysql_dev\",\"execute_sql\"):False,(\"mysql_dev\",\"search_objects\"):None,(\"mysql_prod\",\"execute_sql\"):True,(\"mysql_prod\",\"search_objects\"):None}'"
-check "descriptions are escaped and sslmode is set only where chosen" \
-  "gentoml 'd[\"sources\"][0][\"description\"]==\"Dev MySQL \\\"quoted\\\", needs WARP\" and \"sslmode\" not in d[\"sources\"][0] and d[\"sources\"][1][\"sslmode\"]==\"require\" and all(s[\"lazy\"] for s in d[\"sources\"])'"
+check "descriptions are escaped, optional, and sslmode is set only where chosen" \
+  "gentoml 'd[\"sources\"][0][\"description\"]==\"Dev MySQL \\\"quoted\\\", needs WARP\" and \"description\" not in d[\"sources\"][1] and \"sslmode\" not in d[\"sources\"][0] and d[\"sources\"][1][\"sslmode\"]==\"require\" and all(s[\"lazy\"] for s in d[\"sources\"])'"
 check "serve passes every value exactly, never executing one" \
   "test ! -e $W/pwned && grep -qx 'DBHUB_MYSQL_DEV_HOST=db.internal' $W/npx.env && grep -qx 'DBHUB_MYSQL_DEV_PORT=3306' $W/npx.env && grep -qx 'DBHUB_MYSQL_DEV_DATABASE=shop' $W/npx.env && grep -qx 'DBHUB_MYSQL_DEV_USER=me' $W/npx.env && grep -qxF \"DBHUB_MYSQL_DEV_PASSWORD=\$pw\" $W/npx.env && grep -qx 'DBHUB_MYSQL_PROD_PORT=3307' $W/npx.env"
 check "serve starts the latest DBHub from the config folder, away from a project's .env" \
