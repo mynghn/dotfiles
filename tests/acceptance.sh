@@ -398,7 +398,7 @@ modifier_cases "skill lock" "sh $T/lock.sh" "$T/lock.json" \
 echo "skills install script"
 render "$SRC/run_after_npx-skills.sh.tmpl" "$T/skills.sh"
 K="$T/skills"; mkdir -p "$K/bin" "$K/.agents/skills" "$K/.claude/skills"
-for s in archify find-skills; do mkdir -p "$K/.agents/skills/$s"; echo x > "$K/.agents/skills/$s/SKILL.md"; ln -s "../../.agents/skills/$s" "$K/.claude/skills/$s"; done
+for s in archify archify-pr find-skills; do mkdir -p "$K/.agents/skills/$s"; echo x > "$K/.agents/skills/$s/SKILL.md"; ln -s "../../.agents/skills/$s" "$K/.claude/skills/$s"; done
 cp "$T/lock.json" "$K/.agents/.skill-lock.json"
 # Stub npx: log the skill; if $NPX_DIGEST is set, record it as the installed archify digest.
 cat > "$K/bin/npx" <<'SH'
@@ -408,7 +408,7 @@ if [ -n "${NPX_DIGEST:-}" ]; then jq --arg d "$NPX_DIGEST" '.skills.archify.well
 SH
 chmod +x "$K/bin/npx"
 sk(){ rm -f "$K/npx.log"; HOME="$K" XDG_STATE_HOME="$K/state" PATH="$K/bin:$PATH" bash "$T/skills.sh" 2> "$K/err"; }
-sk; check "first run installs every owned skill once (no pin recorded yet)" "sort $K/npx.log | tr '\n' ' ' | grep -qx 'archify find-skills '"
+sk; check "first run installs every owned skill once (no pin recorded yet)" "LC_ALL=C sort $K/npx.log | tr '\n' ' ' | grep -qx 'archify archify-pr find-skills '"
 sk; check "unchanged pins install nothing" "test ! -e $K/npx.log"
 jq '.skills.archify.wellKnownDigest="sha256:new"' "$K/.agents/.skill-lock.json" > "$K/l" && mv "$K/l" "$K/.agents/.skill-lock.json"
 cp "$K/.agents/.skill-lock.json" "$K/lock-before"
