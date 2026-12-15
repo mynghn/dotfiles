@@ -20,7 +20,7 @@ renamed tag leaves the old block behind as a machine's own.
 import re
 import sys
 
-BUDGET_CHARS = 2600
+BUDGET_CHARS = 2800
 
 BLOCK_RE = re.compile(r"^<([a-z_]+)>\n.*?^</\1>\n?", re.MULTILINE | re.DOTALL)
 
@@ -73,7 +73,10 @@ Set `target.providerInstanceId` to `claude-chrome` and `target.model` to
 page, the steps and allowed actions, and the result to verify. Ask it to
 return what it observed and any blockers. Honor an explicit request for T3
 Preview or another browser.
-If Haiku stalls or can't verify the result, continue with a stronger `claude-chrome` model.
+If Haiku stalls or can't verify the result, delegate to a stronger
+`claude-chrome` model. Give the new session the URL to reopen in its own tab,
+the last verified state, and actions already attempted. Ask it to check the
+site's current state before repeating an action that could change it.
 </t3_browser>
 
 <writing>
