@@ -20,7 +20,7 @@ renamed tag leaves the old block behind as a machine's own.
 import re
 import sys
 
-BUDGET_CHARS = 2000
+BUDGET_CHARS = 2400
 
 BLOCK_RE = re.compile(r"^<([a-z_]+)>\n.*?^</\1>\n?", re.MULTILINE | re.DOTALL)
 
@@ -64,6 +64,14 @@ reasoning. Fix what holds up; say why you rejected the rest.
 Check local changes first; don't revert or overwrite work you didn't make
 unless I ask. Branch off the default branch, synced with the remote.
 </changes>
+
+<t3_browser>
+In T3 Code, the user's preferred browser for Codex is native Chrome. For
+browser control, delegate the browser steps with T3 Code's `delegate_task`.
+Set `target.providerInstanceId` to `claude-chrome` and `target.model` to
+`claude-sonnet-5-5`. Ask the child to use Claude in Chrome and return its
+findings. Honor an explicit request for T3 Preview or another browser.
+</t3_browser>
 
 <writing>
 Write for a reader who hasn't seen your session: plain, full sentences,
