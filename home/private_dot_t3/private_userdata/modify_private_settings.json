@@ -15,7 +15,7 @@ def codex_browser:
     "Prefer native Chrome for browser control. Honor an explicit request for T3 Preview or another browser.",
     "Use T3 Code’s delegate_task with target.providerInstanceId set to claude-chrome and target.model set to claude-haiku-5-5.",
     "Ask the child to use Claude in Chrome. Give it the starting page, steps, allowed actions, and result to verify. Ask it to report observations and blockers.",
-    "Send subsequent steps in the same browser workflow to that child thread with t3_thread_send, keeping its context.",
+    "For subsequent steps in the same browser workflow, call t3_thread_send with threadId set to the childThreadId returned by delegate_task. Leave freshContext unset.",
     "If Haiku stalls or cannot verify the result, delegate to a stronger claude-chrome model.",
     "Give the new session the URL to reopen in its own tab, the last verified state, and actions already attempted.",
     "Ask it to check the current state before repeating an action that could change it."
