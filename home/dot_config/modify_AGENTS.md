@@ -73,6 +73,7 @@ Set `target.providerInstanceId` to `claude-chrome` and `target.model` to
 page, the steps and allowed actions, and the result to verify. Ask it to
 return what it observed and any blockers. Honor an explicit request for T3
 Preview or another browser.
+If Haiku stalls or can't verify the result, continue with a stronger `claude-chrome` model.
 </t3_browser>
 
 <writing>
