@@ -444,12 +444,12 @@ modifier_cases "gitconfig" "sh $T/git.sh" "$T/gc" \
 t3="sh $SRC/private_dot_t3/private_userdata/modify_private_settings.json"
 printf '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","usageAccess":"allowed"}}}\n' | $t3 > "$T/t3.json"
 modifier_cases "t3 settings.json" "$t3" "$T/t3.json" \
-  "jq '.chatWidth=3 | .providerInstances.codex={driver:\"codex\"} | .providerInstances[\"claude-chrome\"].config.binaryPath=\"local\" | (.providerInstances.claudeAgent,.providerInstances[\"claude-chrome\"]) |= (.environment=[{name:\"MINE\",value:\"1\"},{name:\"GITHUB_PERSONAL_ACCESS_TOKEN\",value:\"\",sensitive:true,valueRedacted:true}])'" \
-  "jq '.providerInstances[\"claude-chrome\"].displayName=\"old\" | (.providerInstances.claudeAgent,.providerInstances[\"claude-chrome\"]) |= (.config.launchArgs=\"wrong\" | .driver=\"other\")'" \
-  "jq -e '.providerInstances | .claudeAgent.config.launchArgs==\"--no-chrome --append-system-prompt-file ~/.t3/claude-browser.md\" and .[\"claude-chrome\"].config.launchArgs==\"--chrome --append-system-prompt-file ~/.t3/claude-chrome.md\" and .[\"claude-chrome\"].displayName==\"Claude w/ Chrome\" and all((.claudeAgent,.[\"claude-chrome\"]); .driver==\"claudeAgent\")'" \
-  "jq -e --slurpfile before $T/p '.chatWidth==3 and (.providerInstances | .codex=={driver:\"codex\"} and .claudeAgent.usageAccess==\"allowed\" and .[\"claude-chrome\"].config.binaryPath==\"local\" and map_values(.environment)==(\$before[0].providerInstances|map_values(.environment)))'"
-check "t3: empty settings get both providers without credentials" \
-  "echo '{}' | $t3 | jq -e '.providerInstances | keys==[\"claude-chrome\",\"claudeAgent\"] and all(.[]; .driver==\"claudeAgent\" and (has(\"environment\")|not))'"
+  "jq '.chatWidth=3 | (.providerInstances.codex,.providerInstances[\"claude-chrome\"]).config.binaryPath=\"local\" | (.providerInstances.claudeAgent,.providerInstances[\"claude-chrome\"]) |= (.environment=[{name:\"MINE\",value:\"1\"},{name:\"GITHUB_PERSONAL_ACCESS_TOKEN\",value:\"\",sensitive:true,valueRedacted:true}])'" \
+  "jq '.providerInstances[\"claude-chrome\"].displayName=\"old\" | .providerInstances[] |= (.config.launchArgs=\"wrong\" | .driver=\"other\")'" \
+  "jq -e --slurpfile before $T/t3.json '.providerInstances | .codex.driver==\"codex\" and .codex.config.launchArgs==\$before[0].providerInstances.codex.config.launchArgs and .claudeAgent.config.launchArgs==\"--no-chrome --append-system-prompt-file ~/.t3/claude-browser.md\" and .[\"claude-chrome\"].config.launchArgs==\"--chrome --append-system-prompt-file ~/.t3/claude-chrome.md\" and .[\"claude-chrome\"].displayName==\"Claude w/ Chrome\" and all((.claudeAgent,.[\"claude-chrome\"]); .driver==\"claudeAgent\")'" \
+  "jq -e --slurpfile before $T/p '.chatWidth==3 and (.providerInstances | .codex.config.binaryPath==\"local\" and .claudeAgent.usageAccess==\"allowed\" and .[\"claude-chrome\"].config.binaryPath==\"local\" and map_values(.environment)==(\$before[0].providerInstances|map_values(.environment)))'"
+check "t3: empty settings get all three providers without credentials" \
+  "echo '{}' | $t3 | jq -e '.providerInstances | keys==[\"claude-chrome\",\"claudeAgent\",\"codex\"] and all(.[]; has(\"environment\")|not)'"
 check "t3: no settings file yet stays empty" "test -z \"\$($t3 < /dev/null)\""
 
 # --- ~/.config/AGENTS.md (global agent instructions) ------------------------
@@ -581,6 +581,8 @@ printf '# >>> chezmoi:portable\nexport GITHUB_PERSONAL_ACCESS_TOKEN=old\n# <<< c
 mkdir -p "$E/.codex"
 printf '%s\n' "$zeroops" > "$E/.codex/hooks.json"
 cp "$T/cfg-in" "$E/.codex/config.toml"
+mkdir -p "$E/.config"
+python3 <(git -C "$REPO" show e0bd604:home/dot_config/modify_AGENTS.md) < /dev/null > "$E/.config/AGENTS.md"
 check "first apply succeeds without prompting" "cz apply"
 check "apply retires the GitHub plugin and both T3 tokens, and removes only the owned shell export" \
   "jq -e '.enabledPlugins|has(\"github@claude-plugins-official\")|not' $E/.claude/settings.json && ! grep -q 'claude plugin install github@' $T/installs.log && jq -e '.providerInstances|.claudeAgent.environment==[{name:\"MINE\",value:\"keep\"}] and .[\"claude-chrome\"].environment==[]' $E/.t3/userdata/settings.json && ! grep -q GITHUB_PERSONAL_ACCESS_TOKEN $E/.zshenv && grep -qx 'export MINE=1' $E/.zshenv && test -x $E/.local/bin/github-mcp-headers"
@@ -590,6 +592,8 @@ check "T3 deploys the native Chrome preference for Claude w/ Chrome" \
   "cmp -s $SRC/private_dot_t3/claude-chrome.md $E/.t3/claude-chrome.md"
 check "T3 deploys the browser instructions alongside the provider settings" \
   "cmp -s $SRC/private_dot_t3/claude-browser.md $E/.t3/claude-browser.md"
+check "Codex browser instructions load only through the T3 provider after migration" \
+  "jq -e '.providerInstances.codex.config.launchArgs | contains(\"developer_instructions\") and contains(\"claude-haiku-5-5\")' $E/.t3/userdata/settings.json && cmp -s $E/.config/AGENTS.md $T/agents.md"
 check "Codex hooks deployed alongside ZeroOps SessionStart" "cmp -s $T/codex.json $E/.codex/hooks.json && test -x $E/.claude/hooks/chezmoi-guard.sh && test -x $E/.claude/hooks/gh-comment-attribution.sh"
 HOME="$E" chezmoi --source "$REPO" execute-template < "$SRC/dot_codex/modify_private_config.toml.tmpl" > "$T/cfg-e2e.py"
 check "Codex config: owned tables applied outside the ZeroOps block" "python3 $T/cfg-e2e.py < $T/cfg-in | cmp -s - $E/.codex/config.toml && grep -q '^command = \"$E/.local/bin/dbhub\"' $E/.codex/config.toml"

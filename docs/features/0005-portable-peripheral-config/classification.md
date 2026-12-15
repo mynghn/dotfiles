@@ -52,7 +52,7 @@ The oh-my-zsh custom plugins (`zsh-syntax-highlighting`, `zsh-autosuggestions`, 
 ## T3 Code
 | File | Portable | Peripheral |
 |---|---|---|
-| `~/.t3/userdata/settings.json` | Driver and launch arguments for both Claude providers, plus the Chrome provider’s display name | All provider environments and other settings |
+| `~/.t3/userdata/settings.json` | Driver and launch arguments for the Codex and both Claude providers, plus the Chrome provider’s display name | All provider environments and other settings |
 
 ## Other coding agents
 Gemini, Cursor, Copilot, Droid, Grok, Kimi, pi, omp, OpenClaude, Command Code, Hermes, Amp, Devin and Muse contain **only Orca's hook wiring**, written on 2026-07-30 with a `.bak` beside each file, plus their own app and auth state. Nothing in them is user-authored.
