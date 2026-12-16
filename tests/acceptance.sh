@@ -679,6 +679,19 @@ check "a kept path containing a space is skipped" "test \"\$(v 'kept sp')\" = sk
 check "when open files cannot be listed, nothing counts as unused" "test \"\$(v clean $T/sc-nolsof.json)\" = skip"
 check "a submodule inside a worktree is not mistaken for an orphan" "test -z \"\$(v subwt/sub)\""
 check "a fresh edit to a tracked file counts as activity" "test \"\$(v fresh $T/sc-idle.json) \$(v stale $T/sc-idle.json)\" = 'skip salvage'"
+(
+  export HOME="$W" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_NOSYSTEM=1
+  mkdir -p "$W/pr" && cd "$W/pr" && git init -q -b main p && git -C p commit -q --allow-empty -m base
+  git -C p remote add origin https://github.com/example/p.git
+  for b in inpr notpr; do git -C p worktree add -q "../$b" -b "$b"; done
+) >/dev/null 2>&1
+mkdir -p "$T/gh-ok" "$T/gh-fail"   # stand-ins for gh: one lists an open pull request, one fails
+printf '#!/bin/sh\necho inpr\n' > "$T/gh-ok/gh"; printf '#!/bin/sh\nexit 1\n' > "$T/gh-fail/gh"; chmod +x "$T/gh-ok/gh" "$T/gh-fail/gh"
+PATH="$T/gh-ok:$PATH" HOME="$W" python3 "$SC/survey.py" --root "$W/pr" --min-idle-days 0 > "$T/sc-pr.json" 2>>"$T/sc.err"
+PATH="$T/gh-fail:$PATH" HOME="$W" python3 "$SC/survey.py" --root "$W/pr" --min-idle-days 0 > "$T/sc-prfail.json" 2>>"$T/sc.err"
+check "a worktree whose branch has an open pull request is held back; others are not" \
+  "test \"\$(v pr/inpr $T/sc-pr.json) \$(v pr/notpr $T/sc-pr.json)\" = 'skip remove'"
+check "when open pull requests cannot be listed, GitHub worktrees are held back" "test \"\$(v pr/notpr $T/sc-prfail.json)\" = skip"
 echo late > "$W/race/late.txt"   # appears after the survey said "remove"
 HOME="$W" python3 "$SC/reclaim.py" --out "$W/rec" --min-idle-days 0 --salvage-cap-mb 1 \
   "$W/clean" "$W/dirty" "$W/hidden" "$W/detached" "$W/reflog" "$W/secret" "$W/big" "$W/locked" "$W/kept" "$W/race" "$W/orphan" "$W/c1/wt" "$W/c1_wt" "$W/.agentwt/dot" "$W/kept sp" > "$T/sc-out.json" 2>>"$T/sc.err"

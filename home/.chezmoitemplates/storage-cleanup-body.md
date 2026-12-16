@@ -50,9 +50,16 @@ It finds repositories under the home folder (skipping cloud-synced folders and `
 | `remove` | Nothing is lost. Ignored files are regenerable or byte-identical to the main worktree's copy. | Remove. |
 | `salvage` | Something would be lost, and saving it fits under the cap. | Save, verify, remove. |
 | `ask` | Saving would exceed the cap, or the repository is gone (orphan). | Ask at step 5. |
-| `skip` | Listed in `keep.txt`, locked, used by a process, active within 3 days (git activity, edited files, or a Claude Code transcript for that folder), has initialised submodules or other checkouts inside, or not inspectable. | Leave. |
+| `skip` | Listed in `keep.txt`, locked, used by a process, active within 3 days (git activity, edited files, or a Claude Code transcript for that folder), its branch is the head of an open GitHub pull request, has initialised submodules or other checkouts inside, or not inspectable. | Leave. |
 
-Before acting, check what the survey cannot see. A worktree can belong to an agent thread that is idle but not finished: a pinned or in-progress Codex chat, an open T3 Code thread, a Claude Code session the user means to resume. The survey only sees Claude Code transcripts. If another agent's tools can tell you a thread is still open, exclude its worktrees. Otherwise the 3-day idle rule is the only guard; raise it with `--min-idle-days` if the user keeps threads open for long.
+The open pull request check runs `gh pr list` inside each repository (so `gh` picks the account configured for it). If `gh` fails, that repository's worktrees are skipped; pass `--no-pr-check` to both scripts only if the user says open pull requests do not matter.
+
+Before acting, check what the survey cannot see: agent threads that are idle but not finished. The survey sees Claude Code transcripts and open pull requests only. Where the tools exist, also exclude:
+
+- the checkout of every unsettled T3 Code thread (`t3_thread_list` with `settled: false`, then `t3_worktree_list` for each thread: the ref marked `current` gives its worktree);
+- worktrees of pinned or unarchived recent Codex chats (`sqlite3 ~/.codex/state_5.sqlite "select cwd from threads where is_pinned = 1 or archived = 0"`, if that database exists).
+
+Otherwise the 3-day idle rule is the only guard; raise it with `--min-idle-days` if the user keeps threads open for long.
 
 Then remove everything with verdict `remove` or `salvage` (paths are passed NUL-separated, so spaces and quotes are safe):
 
@@ -72,14 +79,27 @@ Use each tool's own command; editing a cache by hand can corrupt it while the to
 
 | Tool | Command | What it drops |
 |---|---|---|
-| uv | `uv cache prune` | entries no longer used |
+| uv | `uv cache prune` | entries no longer used. `uv cache clean` drops everything and is also recoverable (re-download), but ask first: it can be tens of gigabytes to fetch again |
 | Go | `go clean -cache` | build cache (not the module cache) |
 | pnpm | `pnpm store prune` | packages no project references |
 | npm | `npm cache clean --force` | the whole download cache; npm calls it self-healing |
 | Homebrew | `brew cleanup` | old versions, and downloads older than 120 days |
-| Podman / Docker | `podman image prune -f`, `podman builder prune -f` | dangling images and build cache only |
+| Podman / Docker | `podman image prune -f`, `podman builder prune -f` | dangling images and build cache |
 
-Gradle and Playwright clean their caches themselves; leave them. If a VM-backed engine (Podman, Docker Desktop, OrbStack) frees space inside the VM but free space on the Mac does not move, report that instead of touching the disk image.
+Gradle and Playwright clean their caches themselves; leave them.
+
+**Container images pulled from a public registry** are recoverable by pulling again. Remove the ones no container uses (in any state), by name or ID, without `--force`, so the engine itself refuses one in use:
+
+```sh
+podman images --format '{{ "{{" }}.ID{{ "}}" }} {{ "{{" }}.Repository{{ "}}" }}:{{ "{{" }}.Tag{{ "}}" }}' \
+  | grep -E ' (docker\.io|ghcr\.io|quay\.io|registry\.k8s\.io|public\.ecr\.aws|mcr\.microsoft\.com|gcr\.io)/' \
+  | grep -vFf <(podman ps -a --format '{{ "{{" }}.ImageID{{ "}}" }}') \
+  | awk '{print ($2 ~ /:<none>$/ ? $1 : $2)}' | xargs podman rmi   # untagged ones by ID
+```
+
+Leave locally built images (`localhost/...`), which may not be rebuildable, and images from private registries (for example `*.dkr.ecr.*.amazonaws.com`), whose tags lifecycle policies may have deleted; list them in step 5. Never remove containers or volumes: a stopped container's filesystem and a volume can hold the only copy of data.
+
+VM-backed engines (Podman, Docker Desktop, OrbStack) keep images in a sparse disk file, so space freed inside the VM returns to the Mac only once the guest discards the freed blocks. Measure free space on the Mac before and after. If it did not move, run `podman machine ssh sudo fstrim -av` (it only discards unused blocks) and measure again; if it still did not move, report that rather than touching the disk image.
 
 Then caches without a prune command. A folder with a valid `CACHEDIR.TAG` (first 43 bytes `Signature: 8a477f597d28d172789f06886806bc55`) holds only regenerable data by that tag's specification; delete its contents when its owner is not running.
 

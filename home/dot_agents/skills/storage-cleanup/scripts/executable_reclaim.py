@@ -153,6 +153,7 @@ def main():
     ap.add_argument("--out", default=os.path.join(HOME, "storage-recovery", time.strftime("%Y%m%d-%H%M%S")))
     ap.add_argument("--min-idle-days", type=float, default=3)
     ap.add_argument("--salvage-cap-mb", type=int, default=200)
+    ap.add_argument("--no-pr-check", action="store_true", help="do not hold back worktrees whose branch has an open pull request")
     args = ap.parse_args()
     if any(not os.path.isabs(p) for p in args.paths):
         sys.exit("paths must be absolute")

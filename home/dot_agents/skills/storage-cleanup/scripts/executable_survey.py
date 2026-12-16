@@ -15,10 +15,10 @@ Verdicts:
   remove   nothing is lost: ignored files are regenerable or identical to the main worktree's copy
   salvage  something would be lost, and saving it fits under --salvage-cap-mb
   ask      saving would exceed the cap, or the worktree's repository is gone (orphan)
-  skip     kept by the user, locked, in use, recently active, has submodules or nested
-           checkouts, inside a cloud-synced folder, or not inspectable
+  skip     kept by the user, locked, in use, recently active, its branch has an open pull
+           request, has submodules or nested checkouts, inside a cloud-synced folder, or not inspectable
 """
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, time
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 HOME = os.path.realpath(os.path.expanduser("~"))
@@ -57,6 +57,30 @@ def lsof_paths():
     r = subprocess.run(["lsof", "-n", "-w", "-F", "n"], capture_output=True)
     paths = {l[1:].decode(errors="replace") for l in r.stdout.splitlines() if l.startswith(b"n/")}
     return paths or None  # a sandbox can hide every process; that is "cannot tell", not "nothing in use"
+
+
+_pr_lock = threading.Lock()
+
+
+def open_pr_branches(repo, ctx):
+    """Head branches of open GitHub pull requests for `repo`: an empty set if it has no GitHub remote,
+    None if they cannot be listed. Asked once per repository; gh runs inside the checkout so it picks
+    the account configured for it."""
+    if not ctx["pr_check"]:
+        return set()
+    with _pr_lock:
+        if repo not in ctx["prs"]:
+            _, url = git(repo, "remote", "get-url", "origin")
+            if b"github.com" not in url:
+                ctx["prs"][repo] = set()
+            else:
+                try:
+                    r = subprocess.run(["gh", "pr", "list", "--state", "open", "--limit", "1000", "--json", "headRefName",
+                                        "--jq", ".[].headRefName"], cwd=repo, capture_output=True, timeout=120)
+                    ctx["prs"][repo] = set(r.stdout.decode().split()) if r.returncode == 0 else None
+                except (OSError, subprocess.TimeoutExpired):
+                    ctx["prs"][repo] = None
+        return ctx["prs"][repo]
 
 
 def kept_paths():
@@ -259,6 +283,12 @@ def inspect(wt, main_wt, admin_dir, locked, ctx):
         f["reasons"].append("a running process uses it")
     if f["idle_days"] is not None and f["idle_days"] < ctx["min_idle"]:
         f["reasons"].append(f"active {f['idle_days']} days ago")
+    if f["branch"]:
+        heads = open_pr_branches(main_wt, ctx)
+        if heads is None:
+            f["reasons"].append("could not list open pull requests with gh; pass --no-pr-check to ignore them")
+        elif f["branch"] in heads:
+            f["reasons"].append("its branch has an open pull request; the work is still in progress")
     if os.path.isdir(os.path.join(admin_dir, "modules")):
         f["reasons"].append("manual: has submodules initialised here; their commits live only in this worktree")
     if f["nested_checkouts"]:
@@ -334,8 +364,8 @@ def worktrees_of(repo):
 
 
 def context(args):
-    return {"cloud": cloud_roots(), "open": lsof_paths(), "keep": kept_paths(),
-            "min_idle": args.min_idle_days, "cap": args.salvage_cap_mb << 20}
+    return {"cloud": cloud_roots(), "open": lsof_paths(), "keep": kept_paths(), "prs": {},
+            "pr_check": not args.no_pr_check, "min_idle": args.min_idle_days, "cap": args.salvage_cap_mb << 20}
 
 
 def main():
@@ -345,6 +375,7 @@ def main():
     ap.add_argument("--min-idle-days", type=float, default=3)
     ap.add_argument("--salvage-cap-mb", type=int, default=200)
     ap.add_argument("--jobs", type=int, default=8)
+    ap.add_argument("--no-pr-check", action="store_true", help="do not hold back worktrees whose branch has an open pull request")
     args = ap.parse_args()
     ctx = context(args)
     repos, orphans = find_repos([os.path.realpath(r) for r in (args.root or [HOME])], ctx["cloud"], args.max_depth)
