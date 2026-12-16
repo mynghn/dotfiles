@@ -14,9 +14,10 @@ branch and its commits stay in the repository. What is lost:
 Verdicts:
   remove   nothing is lost: ignored files are regenerable or identical to the main worktree's copy
   salvage  something would be lost, and saving it fits under --salvage-cap-mb
-  ask      saving would exceed the cap, or the worktree's repository is gone (orphan)
+  ask      saving would exceed the cap, other checkouts are nested inside, or the worktree's
+           repository is gone (orphan)
   skip     kept by the user, locked, in use, recently active, its branch has an open pull
-           request, has submodules or nested checkouts, inside a cloud-synced folder, or not inspectable
+           request, has initialised submodules, inside a cloud-synced folder, or not inspectable
 """
 import argparse, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
@@ -291,10 +292,11 @@ def inspect(wt, main_wt, admin_dir, locked, ctx):
             f["reasons"].append("its branch has an open pull request; the work is still in progress")
     if os.path.isdir(os.path.join(admin_dir, "modules")):
         f["reasons"].append("manual: has submodules initialised here; their commits live only in this worktree")
-    if f["nested_checkouts"]:
-        f["reasons"].append("manual: contains other checkouts; handle those first")
     if f["reasons"]:
         f["verdict"] = "skip"
+    elif f["nested_checkouts"]:
+        f["verdict"] = "ask"  # reclaim.py --confirmed saves and removes the inner checkouts first
+        f["reasons"].append("contains other checkouts; with --confirmed their unique commits and changes are saved first")
     elif not (f["tracked_changes"] or f["save_files"] or f["lost_commits"]):
         f["verdict"] = "remove"
     elif f["salvage_bytes"] <= ctx["cap"]:

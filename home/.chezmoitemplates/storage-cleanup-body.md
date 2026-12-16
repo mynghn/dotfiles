@@ -24,7 +24,9 @@ Delete what can be recovered. Save first what is cheap to save. Ask only when ne
 - **The Trash.** Emptying it is the user's call.
 - Anything a running process has open, and anything listed in `~/.local/state/storage-cleanup/keep.txt`.
 
-When deleting by hand, use literal absolute paths. Never build an `rm` target from a variable that could be empty, never use `sudo`, and never pass `--force` twice to git.
+When deleting by hand, use literal absolute paths. Never build an `rm` target from a variable that could be empty, never use `sudo`, and never pass `--force` twice to git. Some tools leave read-only folders (Go module sources, for example); if `rm -rf` reports "Permission denied", run `chmod -R u+w <path>` on that same path and delete again.
+
+If the agent's permission system refuses a deletion, stop that item and give the user the exact command to run or approve. Do not split it into narrower commands to get past the refusal.
 
 ## Procedure
 
@@ -66,10 +68,10 @@ Then remove everything with verdict `remove` or `salvage` (paths are passed NUL-
 ```sh
 out=~/storage-recovery/$(date +%Y%m%d-%H%M%S)
 jq -j '.worktrees[] | select(.verdict == "remove" or .verdict == "salvage") | .path + "\u0000"' "$TMPDIR/storage-survey.json" \
-  | xargs -0 -n 200 python3 {{ .chezmoi.homeDir }}/.agents/skills/storage-cleanup/scripts/reclaim.py --out "$out"
+  | xargs -0 -n 50 python3 {{ .chezmoi.homeDir }}/.agents/skills/storage-cleanup/scripts/reclaim.py --out "$out"
 ```
 
-`reclaim.py` inspects each path again right before acting and follows the new verdict, so a worktree that changed since the survey is saved or skipped, not lost. It writes bundles, patches (checked to apply to HEAD) and tarballs plus a `receipt.jsonl` (path, branch, head commit, what was saved) to the output folder; its docstring lists the restore commands. For large batches run it in the background and follow the receipt. A timeout in the middle of a removal leaves a half-deleted folder, which is safe, because saving happens first.
+`reclaim.py` inspects each path again right before acting and follows the new verdict, so a worktree that changed since the survey is saved or skipped, not lost. It writes bundles, patches (checked to apply to HEAD) and tarballs plus a `receipt.jsonl` (path, branch, head commit, what was saved) to the output folder; its docstring lists the restore commands. Hundreds of worktrees take more than an hour, longer than a background command may run, so start one background command per batch of about 50 paths (the `xargs -n 50` above, split across commands) and wait for each command's completion notice. Do not poll with `pgrep -f <script name>`: the waiting command's own command line contains the name, so it never sees the work end. If a run is cut off anyway, the folder it was working on is left half-deleted, which is safe, because saving happens first. Resume with the paths not yet in `receipt.jsonl` and a new `--out` folder; the script refuses to overwrite earlier saved copies.
 
 Do not run `git worktree prune`. A worktree that is only temporarily missing (on an unmounted volume, or moved) loses its link and its detached commits, and the records it would drop take a few kilobytes. Report the survey's `prunable_entries` instead.
 
@@ -121,10 +123,12 @@ In main checkouts with no git activity for 30 days, these folders are reinstalla
 Collect everything the rules could not settle into one question, with paths, `du` upper bounds and the reason each is not provable. Typical items:
 
 - worktrees with verdict `ask` (too much unique data, or orphans);
-- worktrees skipped with a reason starting `manual:` (initialised submodules, or other checkouts inside). The scripts never remove these, because the inner repository's commits would go with them. Offer to handle them by hand: deal with the inner checkout first (push or bundle its commits), then the outer worktree is surveyed again;
+- worktrees that contain other checkouts (verdict `ask`). With `--confirmed`, `reclaim.py` handles the inner ones first: a nested worktree by the same rules, a nested clone by bundling commits no remote has, saving its changes and untracked files, then deleting it. A clone that borrows objects from a local repository (`git clone --shared`) may not bundle; it is deleted only if every one of its branches is reachable in that repository;
+- worktrees skipped with a reason starting `manual:` (initialised submodules). The scripts never remove these, because the submodules' commits live inside the worktree; offer to push or bundle them by hand;
 - agent output kept outside git: job scratch folders such as `~/.claude/jobs/*/tmp` (Claude Code's docs list `jobs/` as state to keep), evaluation outputs under `~/.claude/projects/*/artifacts`;
 - agent transcripts: suggest lowering Claude Code's `cleanupPeriodDays` setting rather than deleting transcripts by hand;
 - earlier `~/storage-recovery/*` folders, which the user may now let go;
+- container leftovers the default rule keeps: stopped containers, unused volumes, and unused images that were built locally or pulled from private registries (`podman container prune -f`, `podman volume prune -f`, `podman image prune -a -f`, then `podman machine ssh sudo fstrim -av`). A volume or a stopped container can hold the only copy of test data, so name what each holds when you ask;
 - large app data and VM disks, which only their apps can shrink.
 
 In Claude Code use AskUserQuestion with multiple selection; elsewhere a numbered list. For worktrees the user approves, run `reclaim.py --confirmed --out "$out" <approved paths>`, passing only the approved paths: `--confirmed` applies to every path in that call. It still saves what fits under the cap and lists the rest in the receipt. Append every path the user says to keep, with today's date, as a line `<absolute path> <date>` to `~/.local/state/storage-cleanup/keep.txt`. Both scripts skip those paths from then on, and you should not ask about them again.

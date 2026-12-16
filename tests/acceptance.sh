@@ -640,7 +640,7 @@ W="$(cd "$T" && pwd -P)/sc"; mkdir -p "$W"   # resolved, as the scripts report p
   export HOME="$W" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_NOSYSTEM=1
   cd "$W" && git init -q -b main s && git -C s commit -q --allow-empty -m sub
   git init -q -b main m && cd m
-  printf 'node_modules/\n*.env\nnotes.md\nbig.bin\n' > .gitignore; echo '{}' > package.json; echo v1 > app.txt
+  printf 'node_modules/\n*.env\nnotes.md\nbig.bin\n.deps/\n' > .gitignore; echo '{}' > package.json; echo v1 > app.txt
   echo '*.txt diff=up' > .gitattributes; git config diff.up.textconv 'tr a-z A-Z'; git config diff.noprefix true   # patches must ignore both
   git add . && git commit -qm base && echo shared > notes.md
   for b in clean dirty secret big locked race hidden reflog subwt nest kept fresh stale c1/wt c1_wt; do git worktree add -q "../$b" -b "${b//\//-}"; done
@@ -663,6 +663,10 @@ W="$(cd "$T" && pwd -P)/sc"; mkdir -p "$W"   # resolved, as the scripts report p
   touch -t 202001010000 ../stale/app.txt
   echo a > ../c1/wt/same.txt && echo b > ../c1_wt/same.txt   # paths whose plain slugs collide
   mkdir ../orphan && echo "gitdir: $W/m/.git/worktrees/gone" > ../orphan/.git && echo v1 > ../orphan/app.txt
+  git worktree add -q ../ro -b ro && mkdir -p ../ro/node_modules/m && echo x > ../ro/node_modules/m/f && chmod a-w ../ro/node_modules/m   # like Go module sources
+  git worktree add -q ../outer -b outer && mkdir ../outer/.deps
+  git clone -q "$W/m" ../outer/.deps/c1 && git -C ../outer/.deps/c1 commit -q --allow-empty -m 'only in nested clone'
+  git clone -q --shared "$W/m" ../outer/.deps/c2   # borrows objects from m
 ) >/dev/null 2>&1
 touch "$T/sc-mark"; sleep 1
 HOME="$W" python3 "$SC/survey.py" --min-idle-days 0 --salvage-cap-mb 1 > "$T/sc.json" 2>"$T/sc.err"
@@ -673,10 +677,11 @@ v() { jq -r --arg p "$W/$1" '(.worktrees + .orphans)[] | select(.path == $p) | .
 check "survey writes nothing, not even the git index" "test -z \"\$(find $W -newer $T/sc-mark)\""
 check "survey verdicts: clean remove; uncommitted, hidden, detached, reflog-only, unique ignored salvage; over cap and orphan ask" \
   "test \"\$(for w in clean dirty hidden detached reflog secret big orphan; do v \$w; done | tr '\n' ' ')\" = 'remove salvage salvage salvage salvage salvage ask ask '"
-check "skipped: locked, kept by the user, initialised submodule, nested repository" \
-  "test \"\$(for w in locked kept subwt nest; do v \$w; done | tr '\n' ' ')\" = 'skip skip skip skip '"
+check "skipped: locked, kept by the user, initialised submodule" \
+  "test \"\$(for w in locked kept subwt; do v \$w; done | tr '\n' ' ')\" = 'skip skip skip '"
 check "a kept path containing a space is skipped" "test \"\$(v 'kept sp')\" = skip"
 check "when open files cannot be listed, nothing counts as unused" "test \"\$(v clean $T/sc-nolsof.json)\" = skip"
+check "a worktree with checkouts nested inside is asked about, not skipped" "test \"\$(v outer) \$(v nest)\" = 'ask ask'"
 check "a submodule inside a worktree is not mistaken for an orphan" "test -z \"\$(v subwt/sub)\""
 check "a fresh edit to a tracked file counts as activity" "test \"\$(v fresh $T/sc-idle.json) \$(v stale $T/sc-idle.json)\" = 'skip salvage'"
 (
@@ -712,7 +717,11 @@ check "paths with colliding names get separate saved copies" \
   "test \"\$(for f in $R/c1*.files.tar.gz; do tar -xzOf \$f same.txt; done | sort | tr '\n' ' ')\" = 'a b '"
 check "the receipt records each path and the space freed" "test \$(grep -c '\"path\"' $R/receipt.jsonl) -eq 15 && tail -1 $R/receipt.jsonl | jq -e 'has(\"freed_bytes\")'"
 check "no temporary refs are left behind" "test -z \"\$(git -C $W/m for-each-ref refs/storage-cleanup)\""
-HOME="$W" python3 "$SC/reclaim.py" --out "$R" --min-idle-days 0 --salvage-cap-mb 1 --confirmed "$W/big" "$W/orphan" >/dev/null 2>>"$T/sc.err"
+HOME="$W" python3 "$SC/reclaim.py" --out "$R" --min-idle-days 0 --salvage-cap-mb 1 --confirmed "$W/big" "$W/orphan" "$W/outer" >/dev/null 2>>"$T/sc.err"
+HOME="$W" python3 "$SC/reclaim.py" --out "$R" --min-idle-days 0 --salvage-cap-mb 1 "$W/ro" >/dev/null 2>>"$T/sc.err"
+check "a worktree with read-only folders is removed" "test ! -e $W/ro"
+check "confirmed nested checkouts: outer removed, a commit only in a nested clone restores from its bundle" \
+  "test ! -e $W/outer && git -C $W/m fetch -q \$(ls $R/outer_.deps_c1-*.bundle) 'refs/heads/*:refs/heads/nested/*' && git -C $W/m log --format=%s --branches='nested/*' | grep -qx 'only in nested clone'"
 check "confirmed: over-cap worktree removed with unsaved files listed; orphan archived and removed" \
   "test ! -e $W/big -a ! -e $W/orphan && grep '\"$W/big\"' $R/receipt.jsonl | tail -1 | jq -e '.saved.not_saved == [\"big.bin\"]' && tar -tzf $R/orphan-*.files.tar.gz | grep -qx app.txt"
 check "deployed: invoke-only Claude skill, Codex policy, executable scripts under their names" \
