@@ -631,4 +631,78 @@ check "Codex denies an unattributed GitHub MCP comment" \
 jq '.tool_input.body += " https://developers.openai.com/codex"' "$T/gh-event" > "$T/attributed"
 check "Codex allows a GitHub MCP comment with its footer" "attribution < $T/attributed > $T/hook-output && test ! -s $T/hook-output"
 
+# --- storage-cleanup skill: survey and reclaim on throwaway repositories -------
+echo "storage-cleanup survey and reclaim"
+SC="$T/sc-scripts"; mkdir -p "$SC"   # deployed names, so reclaim.py can import survey
+for s in survey reclaim; do cp "$SRC/dot_agents/skills/storage-cleanup/scripts/executable_$s.py" "$SC/$s.py"; done
+W="$(cd "$T" && pwd -P)/sc"; mkdir -p "$W"   # resolved, as the scripts report paths
+(
+  export HOME="$W" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_NOSYSTEM=1
+  cd "$W" && git init -q -b main s && git -C s commit -q --allow-empty -m sub
+  git init -q -b main m && cd m
+  printf 'node_modules/\n*.env\nnotes.md\nbig.bin\n' > .gitignore; echo '{}' > package.json; echo v1 > app.txt
+  echo '*.txt diff=up' > .gitattributes; git config diff.up.textconv 'tr a-z A-Z'; git config diff.noprefix true   # patches must ignore both
+  git add . && git commit -qm base && echo shared > notes.md
+  for b in clean dirty secret big locked race hidden reflog subwt nest kept fresh stale c1/wt c1_wt; do git worktree add -q "../$b" -b "${b//\//-}"; done
+  git -C ../clean commit -q --allow-empty -m 'local only'
+  mkdir -p ../clean/node_modules/x && echo js > ../clean/node_modules/x/i.js && echo shared > ../clean/notes.md
+  mkdir -p ../clean/.tool_cache/v && echo '*' > ../clean/.tool_cache/.gitignore && echo 1 > ../clean/.tool_cache/v/data   # tagged cache with its own .gitignore, like pytest's
+  printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > ../clean/.tool_cache/CACHEDIR.TAG
+  echo v2 > ../dirty/app.txt && echo new > ../dirty/new.txt
+  git worktree add -q --detach ../detached && git -C ../detached commit -q --allow-empty -m 'detached work'
+  git -C ../reflog checkout -q --detach && git -C ../reflog commit -q --allow-empty -m 'reflog only' && git -C ../reflog checkout -q --detach main
+  git -C ../hidden update-index --assume-unchanged app.txt && echo hidden > ../hidden/app.txt
+  git -C ../subwt -c protocol.file.allow=always submodule -q add "$W/s" sub
+  git init -q ../nest/inner
+  echo token=1 > ../secret/local.env
+  head -c 2097152 /dev/zero > ../big/big.bin
+  git worktree lock ../locked
+  git worktree add -q "../kept sp" -b keptsp && git worktree add -q --detach ../.agentwt/dot && git -C ../.agentwt/dot commit -q --allow-empty -m 'dot work'
+  mkdir -p "$W/.local/state/storage-cleanup" && printf '%s 2026-12-16\n' "$W/kept" "$W/kept sp" > "$W/.local/state/storage-cleanup/keep.txt"
+  for w in fresh stale; do echo edit > ../$w/app.txt; a=$(git -C ../$w rev-parse --path-format=absolute --git-dir); touch -t 202001010000 "$a/HEAD" "$a/index" "$a/logs/HEAD"; done
+  touch -t 202001010000 ../stale/app.txt
+  echo a > ../c1/wt/same.txt && echo b > ../c1_wt/same.txt   # paths whose plain slugs collide
+  mkdir ../orphan && echo "gitdir: $W/m/.git/worktrees/gone" > ../orphan/.git && echo v1 > ../orphan/app.txt
+) >/dev/null 2>&1
+touch "$T/sc-mark"; sleep 1
+HOME="$W" python3 "$SC/survey.py" --min-idle-days 0 --salvage-cap-mb 1 > "$T/sc.json" 2>"$T/sc.err"
+HOME="$W" python3 "$SC/survey.py" --min-idle-days 1 --salvage-cap-mb 1 > "$T/sc-idle.json" 2>>"$T/sc.err"
+mkdir -p "$T/nolsof" && printf '#!/bin/sh\nexit 0\n' > "$T/nolsof/lsof" && chmod +x "$T/nolsof/lsof"   # as in a sandbox that hides processes
+PATH="$T/nolsof:$PATH" HOME="$W" python3 "$SC/survey.py" --min-idle-days 0 --salvage-cap-mb 1 > "$T/sc-nolsof.json" 2>>"$T/sc.err"
+v() { jq -r --arg p "$W/$1" '(.worktrees + .orphans)[] | select(.path == $p) | .verdict' "${2:-$T/sc.json}"; }
+check "survey writes nothing, not even the git index" "test -z \"\$(find $W -newer $T/sc-mark)\""
+check "survey verdicts: clean remove; uncommitted, hidden, detached, reflog-only, unique ignored salvage; over cap and orphan ask" \
+  "test \"\$(for w in clean dirty hidden detached reflog secret big orphan; do v \$w; done | tr '\n' ' ')\" = 'remove salvage salvage salvage salvage salvage ask ask '"
+check "skipped: locked, kept by the user, initialised submodule, nested repository" \
+  "test \"\$(for w in locked kept subwt nest; do v \$w; done | tr '\n' ' ')\" = 'skip skip skip skip '"
+check "a kept path containing a space is skipped" "test \"\$(v 'kept sp')\" = skip"
+check "when open files cannot be listed, nothing counts as unused" "test \"\$(v clean $T/sc-nolsof.json)\" = skip"
+check "a submodule inside a worktree is not mistaken for an orphan" "test -z \"\$(v subwt/sub)\""
+check "a fresh edit to a tracked file counts as activity" "test \"\$(v fresh $T/sc-idle.json) \$(v stale $T/sc-idle.json)\" = 'skip salvage'"
+echo late > "$W/race/late.txt"   # appears after the survey said "remove"
+HOME="$W" python3 "$SC/reclaim.py" --out "$W/rec" --min-idle-days 0 --salvage-cap-mb 1 \
+  "$W/clean" "$W/dirty" "$W/hidden" "$W/detached" "$W/reflog" "$W/secret" "$W/big" "$W/locked" "$W/kept" "$W/race" "$W/orphan" "$W/c1/wt" "$W/c1_wt" "$W/.agentwt/dot" "$W/kept sp" > "$T/sc-out.json" 2>>"$T/sc.err"
+R="$W/rec"
+check "removed worktrees are gone; over-cap, locked, kept and unconfirmed orphan stay" \
+  "test ! -e $W/clean -a ! -e $W/dirty -a ! -e $W/hidden -a ! -e $W/detached -a ! -e $W/reflog -a ! -e $W/secret -a -e $W/big/big.bin -a -e $W/locked -a -e $W/kept -a -e \"$W/kept sp\" -a -e $W/orphan"
+check "a branch keeps its unpushed commit after its worktree is removed" "test \"\$(git -C $W/m log -1 --format=%s clean)\" = 'local only'"
+check "uncommitted changes restore byte for byte despite textconv and noprefix settings" \
+  "git -C $W/m worktree add -q $T/sc-restore dirty && git -C $T/sc-restore apply $R/dirty-*.patch && tar -xzf $R/dirty-*.files.tar.gz -C $T/sc-restore && test \"\$(cat $T/sc-restore/app.txt $T/sc-restore/new.txt)\" = \"\$(printf 'v2\nnew')\""
+check "an edit hidden by --assume-unchanged is saved" "tar -xzOf $R/hidden-*.files.tar.gz app.txt | grep -qx hidden"
+check "detached and reflog-only commits restore from bundles" \
+  "git -C $W/m fetch -q $R/detached-*.bundle 'refs/storage-cleanup/*:refs/heads/restored/*' && git -C $W/m fetch -q $R/reflog-*.bundle 'refs/storage-cleanup/*:refs/heads/restored2/*' && test \"\$(git -C $W/m for-each-ref --format='%(subject)' refs/heads/restored refs/heads/restored2 | sort | tr '\n' ' ')\" = 'detached work reflog only '"
+check "commits of a worktree under a dot-folder are bundled too" "git bundle list-heads $R/.agentwt_dot-*.bundle | grep -q refs/storage-cleanup/"
+check "a unique ignored file is saved; regenerable and duplicated ones are not" \
+  "tar -tzf $R/secret-*.files.tar.gz | grep -qx local.env && ! ls $R/clean-* 2>/dev/null"
+check "a change made after the survey is saved, not lost" "tar -tzf $R/race-*.files.tar.gz | grep -qx late.txt"
+check "paths with colliding names get separate saved copies" \
+  "test \"\$(for f in $R/c1*.files.tar.gz; do tar -xzOf \$f same.txt; done | sort | tr '\n' ' ')\" = 'a b '"
+check "the receipt records each path and the space freed" "test \$(grep -c '\"path\"' $R/receipt.jsonl) -eq 15 && tail -1 $R/receipt.jsonl | jq -e 'has(\"freed_bytes\")'"
+check "no temporary refs are left behind" "test -z \"\$(git -C $W/m for-each-ref refs/storage-cleanup)\""
+HOME="$W" python3 "$SC/reclaim.py" --out "$R" --min-idle-days 0 --salvage-cap-mb 1 --confirmed "$W/big" "$W/orphan" >/dev/null 2>>"$T/sc.err"
+check "confirmed: over-cap worktree removed with unsaved files listed; orphan archived and removed" \
+  "test ! -e $W/big -a ! -e $W/orphan && grep '\"$W/big\"' $R/receipt.jsonl | tail -1 | jq -e '.saved.not_saved == [\"big.bin\"]' && tar -tzf $R/orphan-*.files.tar.gz | grep -qx app.txt"
+check "deployed: invoke-only Claude skill, Codex policy, executable scripts under their names" \
+  "grep -qx 'disable-model-invocation: true' $E/.claude/skills/storage-cleanup/SKILL.md && grep -q 'allow_implicit_invocation: false' $E/.agents/skills/storage-cleanup/agents/openai.yaml && test -x $E/.agents/skills/storage-cleanup/scripts/survey.py -a -x $E/.agents/skills/storage-cleanup/scripts/reclaim.py && grep -q \"$E/.agents/skills/storage-cleanup/scripts/survey.py\" $E/.claude/skills/storage-cleanup/SKILL.md"
+
 echo; [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

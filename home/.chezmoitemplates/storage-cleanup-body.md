@@ -1,0 +1,114 @@
+# storage-cleanup
+
+Free disk space on this machine by deleting what is provably disposable, including things that look precious at first glance: agent worktrees, their leftover files, tool caches.
+
+**Run only on explicit request.** If the user did not name this skill in their current message (`/storage-cleanup`, `$storage-cleanup`, or "run the storage-cleanup skill"), stop now and do nothing. Being loaded or matched by topic is not a request.
+
+The user invoked this skill on purpose. That invocation is their consent to delete everything that meets the rules below without asking. Do not ask per item, do not ask "shall I proceed", and do not stop at a report unless the user said "report only". Ask once, at the end, about the items the rules cannot settle.
+
+## The rule
+
+Delete what can be recovered. Save first what is cheap to save. Ask only when neither holds.
+
+- **Recoverable** means a named mechanism brings it back: the branch still holds the commits, the package manager reinstalls the folder, the tool rebuilds its cache.
+- **Cheap to save** means a git bundle, a patch or a tarball under the salvage cap (200 MB per worktree by default) preserves everything that exists only there.
+- Size, age and names are never evidence on their own. A folder called `tmp` can hold the only copy of a week's work; a 40 GB cache can be safe to drop. Name-based rules apply only when a marker backs them (`node_modules` next to a `package.json`, a folder holding `pyvenv.cfg`, a valid `CACHEDIR.TAG`).
+
+## Never
+
+- **Cloud-synced folders.** iCloud Drive (often `~/Desktop` and `~/Documents`), `~/Library/Mobile Documents`, `~/Library/CloudStorage`, or any folder with the `com.apple.file-provider-domain-id` extended attribute. Do not even read them: reading a cloud-only file downloads it, and deleting one deletes it on every device. A file whose `ls -lO` flags show `dataless` is cloud-only.
+- **Main checkouts of repositories**, branches, stashes, and git objects (`git gc --prune=now`, `git reflog expire`). They cost little space and hold the recovery paths everything else relies on.
+- **Credentials and keys**: `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, keychains, token and auth files of any tool.
+- **App data** in `~/Library/Application Support`, `~/Library/Containers` and `~/Library/Group Containers`, VM and container disk images, container volumes and stopped containers. Report them; the owning app is the way to shrink them.
+- **Agent memory and configuration**, for example `~/.claude/settings.json`, `~/.claude/projects/*/memory`, `~/.codex/config.toml`, and auth files.
+- **The Trash.** Emptying it is the user's call.
+- Anything a running process has open, and anything listed in `~/.local/state/storage-cleanup/keep.txt`.
+
+When deleting by hand, use literal absolute paths. Never build an `rm` target from a variable that could be empty, never use `sudo`, and never pass `--force` twice to git.
+
+## Procedure
+
+If the invocation names a target ("free 50 GB") stop once it is reached. If it says "report only", run steps 1 and 2 and the inventory parts of 3 and 4, delete nothing, and report.
+
+### 1. Measure
+
+Record free space on the data volume: `df -h /System/Volumes/Data` on macOS, `df -h ~` elsewhere. Re-measure after every batch. Free space is the only true measure: APFS clones (pnpm, uv and Finder copies share blocks) make `du` count the same bytes many times, so one repository can "use" more than the whole disk. Report sizes from `du` as upper bounds, never as space freed.
+
+### 2. Worktrees
+
+`git worktree remove` keeps the branch and its commits in the repository. It loses: uncommitted changes (including edits hidden by `--assume-unchanged` or `--skip-worktree`), untracked files, ignored files (removed silently, even without `--force`), commits reachable only from that worktree's HEAD or HEAD reflog, and commits of submodules initialised in it. The survey checks each of these.
+
+```sh
+python3 {{ .chezmoi.homeDir }}/.agents/skills/storage-cleanup/scripts/survey.py > "$TMPDIR/storage-survey.json"
+jq '.summary' "$TMPDIR/storage-survey.json"
+```
+
+It finds repositories under the home folder (skipping cloud-synced folders and `~/Library`), lists every linked worktree through `git worktree list` (agents nest them deep, for example `<repo>/.claude/worktrees/agent-*`), and gives each a verdict:
+
+| Verdict | Meaning | Action |
+|---|---|---|
+| `remove` | Nothing is lost. Ignored files are regenerable or byte-identical to the main worktree's copy. | Remove. |
+| `salvage` | Something would be lost, and saving it fits under the cap. | Save, verify, remove. |
+| `ask` | Saving would exceed the cap, or the repository is gone (orphan). | Ask at step 5. |
+| `skip` | Listed in `keep.txt`, locked, used by a process, active within 3 days (git activity, edited files, or a Claude Code transcript for that folder), has initialised submodules or other checkouts inside, or not inspectable. | Leave. |
+
+Before acting, check what the survey cannot see. A worktree can belong to an agent thread that is idle but not finished: a pinned or in-progress Codex chat, an open T3 Code thread, a Claude Code session the user means to resume. The survey only sees Claude Code transcripts. If another agent's tools can tell you a thread is still open, exclude its worktrees. Otherwise the 3-day idle rule is the only guard; raise it with `--min-idle-days` if the user keeps threads open for long.
+
+Then remove everything with verdict `remove` or `salvage` (paths are passed NUL-separated, so spaces and quotes are safe):
+
+```sh
+out=~/storage-recovery/$(date +%Y%m%d-%H%M%S)
+jq -j '.worktrees[] | select(.verdict == "remove" or .verdict == "salvage") | .path + "\u0000"' "$TMPDIR/storage-survey.json" \
+  | xargs -0 -n 200 python3 {{ .chezmoi.homeDir }}/.agents/skills/storage-cleanup/scripts/reclaim.py --out "$out"
+```
+
+`reclaim.py` inspects each path again right before acting and follows the new verdict, so a worktree that changed since the survey is saved or skipped, not lost. It writes bundles, patches (checked to apply to HEAD) and tarballs plus a `receipt.jsonl` (path, branch, head commit, what was saved) to the output folder; its docstring lists the restore commands. For large batches run it in the background and follow the receipt. A timeout in the middle of a removal leaves a half-deleted folder, which is safe, because saving happens first.
+
+Do not run `git worktree prune`. A worktree that is only temporarily missing (on an unmounted volume, or moved) loses its link and its detached commits, and the records it would drop take a few kilobytes. Report the survey's `prunable_entries` instead.
+
+### 3. Caches, through their owners
+
+Use each tool's own command; editing a cache by hand can corrupt it while the tool runs (uv says so explicitly). Run what is installed, one at a time, measuring after each:
+
+| Tool | Command | What it drops |
+|---|---|---|
+| uv | `uv cache prune` | entries no longer used |
+| Go | `go clean -cache` | build cache (not the module cache) |
+| pnpm | `pnpm store prune` | packages no project references |
+| npm | `npm cache clean --force` | the whole download cache; npm calls it self-healing |
+| Homebrew | `brew cleanup` | old versions, and downloads older than 120 days |
+| Podman / Docker | `podman image prune -f`, `podman builder prune -f` | dangling images and build cache only |
+
+Gradle and Playwright clean their caches themselves; leave them. If a VM-backed engine (Podman, Docker Desktop, OrbStack) frees space inside the VM but free space on the Mac does not move, report that instead of touching the disk image.
+
+Then caches without a prune command. A folder with a valid `CACHEDIR.TAG` (first 43 bytes `Signature: 8a477f597d28d172789f06886806bc55`) holds only regenerable data by that tag's specification; delete its contents when its owner is not running.
+
+`~/Library/Caches/<app>` ("files the app can re-create easily", by Apple's contract) and `~/.cache/<tool>` ("non-essential", by the XDG specification) are only a presumption, because apps break those contracts. On one real machine they held an IDE's local file history (`JetBrains/*/LocalHistory`), backups, a cached cloud credential and evaluation outputs; Hugging Face keeps its login token in `~/.cache/huggingface/token`. So for each such folder:
+
+1. Prefer the tool's own clean command if it has one.
+2. Look inside. Delete only download, HTTP, build and updater caches: package archives, browser cache data, installer downloads, compiled artefacts.
+3. Leave anything that looks like history, backups, credentials, tokens, logs the user may want, or outputs of work. Credentials are covered by the Never list even inside a cache.
+4. Delete only when the owner is not running (`pgrep -f` on the app or tool name). If you cannot tell who owns it, leave it.
+
+Leave `~/Library/Caches/com.apple.*` to macOS.
+
+### 4. Dependency folders in idle projects
+
+In main checkouts with no git activity for 30 days, these folders are reinstallable: `node_modules` (next to `package.json`), virtual environments (folders holding `pyvenv.cfg`, unless their `src/` holds editable git clones), Cargo or Maven `target`, Gradle `build` and `.gradle`, and folders with a valid `CACHEDIR.TAG`. Before deleting one, confirm git ignores it (`git check-ignore -q <folder>`), that it holds no tracked files (`git ls-files <folder>` is empty), and that it contains no other checkout (no `.git` inside). Delete, measure, and stop this step early if free space barely moves: clones from the package manager's store often share most of their blocks.
+
+### 5. Ask once
+
+Collect everything the rules could not settle into one question, with paths, `du` upper bounds and the reason each is not provable. Typical items:
+
+- worktrees with verdict `ask` (too much unique data, or orphans);
+- worktrees skipped with a reason starting `manual:` (initialised submodules, or other checkouts inside). The scripts never remove these, because the inner repository's commits would go with them. Offer to handle them by hand: deal with the inner checkout first (push or bundle its commits), then the outer worktree is surveyed again;
+- agent output kept outside git: job scratch folders such as `~/.claude/jobs/*/tmp` (Claude Code's docs list `jobs/` as state to keep), evaluation outputs under `~/.claude/projects/*/artifacts`;
+- agent transcripts: suggest lowering Claude Code's `cleanupPeriodDays` setting rather than deleting transcripts by hand;
+- earlier `~/storage-recovery/*` folders, which the user may now let go;
+- large app data and VM disks, which only their apps can shrink.
+
+In Claude Code use AskUserQuestion with multiple selection; elsewhere a numbered list. For worktrees the user approves, run `reclaim.py --confirmed --out "$out" <approved paths>`, passing only the approved paths: `--confirmed` applies to every path in that call. It still saves what fits under the cap and lists the rest in the receipt. Append every path the user says to keep, with today's date, as a line `<absolute path> <date>` to `~/.local/state/storage-cleanup/keep.txt`. Both scripts skip those paths from then on, and you should not ask about them again.
+
+### 6. Report
+
+Lead with the free-space change. Then, per category: what was removed, what was saved and where (the receipt path), what was skipped and why, and anything that failed, quoting the error. Do not round failures into successes.

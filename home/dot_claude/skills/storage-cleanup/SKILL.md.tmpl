@@ -1,0 +1,8 @@
+---
+name: storage-cleanup
+description: Free local disk space by deleting what is provably disposable — abandoned agent git worktrees, their leftovers, tool caches, idle dependency folders — saving anything unique first and asking once about the rest.
+argument-hint: "[report only | free <N> GB]"
+disable-model-invocation: true
+---
+
+{{ template "storage-cleanup-body.md" . }}
