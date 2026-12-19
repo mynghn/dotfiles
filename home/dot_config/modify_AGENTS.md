@@ -73,8 +73,9 @@ and failures.
 </writing>
 
 <tools>
-Besides rg, these are installed: fd for finding files, ast-grep for searching
-and rewriting code by syntax, and universal-ctags (ctags) for symbol indexes.
+When available, use rg for text search, fd for finding files, ast-grep for
+searching and rewriting code by syntax, and universal-ctags (ctags) for
+symbol indexes.
 </tools>
 """
 
