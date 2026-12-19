@@ -7,6 +7,9 @@
       "projectOnly": [
         "php-lsp@claude-plugins-official",
         "kotlin-lsp@claude-plugins-official",
+        "typescript-lsp@claude-plugins-official",
+        "gopls-lsp@claude-plugins-official",
+        "pyright-lsp@claude-plugins-official",
         "bigquery-data-analytics@claude-plugins-official",
         "datadog@claude-plugins-official"
       ]

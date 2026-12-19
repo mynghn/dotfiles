@@ -558,10 +558,12 @@ echo "brew formulae script"
 render "$SRC/run_after_brew.sh.tmpl" "$T/brew.sh"
 B="$T/brew"; mkdir -p "$B/bin"
 printf '#!/bin/sh\necho "$*" >> "%s/brew.log"\n[ "$1" = list ] && [ -e "%s/installed-$3" ]\n' "$B" "$B" > "$B/bin/brew"; chmod +x "$B/bin/brew"
+formulae=$(jq -r '.brew[]' "$SRC/.chezmoidata/brew.json")
+printf 'install --formula %s\n' $formulae > "$T/brew-expected"
 PATH="$B/bin:$PATH" bash "$T/brew.sh"
-check "a missing formula is installed" "grep -qx 'install --formula gum' $B/brew.log"
-touch "$B/installed-gum"; rm "$B/brew.log"; PATH="$B/bin:$PATH" bash "$T/brew.sh"
-check "an installed formula is left to brew" "! grep -q install $B/brew.log"
+check "every missing formula is installed" "! grep -vxF -f $B/brew.log $T/brew-expected"
+for f in $formulae; do touch "$B/installed-$f"; done; rm "$B/brew.log"; PATH="$B/bin:$PATH" bash "$T/brew.sh"
+check "installed formulae are left to brew" "! grep -q install $B/brew.log"
 check "no brew: nothing to do" "PATH=/usr/bin:/bin bash $T/brew.sh"
 
 # --- end-to-end chezmoi apply in a throwaway HOME ----------------------------
@@ -597,7 +599,7 @@ check "Codex browser instructions load only through the T3 provider after migrat
 check "Codex hooks deployed alongside ZeroOps SessionStart" "cmp -s $T/codex.json $E/.codex/hooks.json && test -x $E/.claude/hooks/chezmoi-guard.sh && test -x $E/.claude/hooks/gh-comment-attribution.sh"
 HOME="$E" chezmoi --source "$REPO" execute-template < "$SRC/dot_codex/modify_private_config.toml.tmpl" > "$T/cfg-e2e.py"
 check "Codex config: owned tables applied outside the ZeroOps block" "python3 $T/cfg-e2e.py < $T/cfg-in | cmp -s - $E/.codex/config.toml && grep -q '^command = \"$E/.local/bin/dbhub\"' $E/.codex/config.toml"
-check "missing Homebrew formulae are installed" "grep -qx 'brew install --formula gum' $T/installs.log"
+check "missing Homebrew formulae are installed" "! sed 's/^/brew /' $T/brew-expected | grep -vxF -f $T/installs.log"
 check "Claude MCP server added and the dbhub command deployed" "grep -qx 'claude mcp add-json --scope user dbhub {\"args\":\[\],\"command\":\"$E/.local/bin/dbhub\",\"type\":\"stdio\"}' $T/installs.log && test -x $E/.local/bin/dbhub && test ! -e $E/.local/bin/mysql-mcp && test ! -e $E/.config/mysql-mcp"
 check "missing always-on plugins are installed with each tool's CLI" \
   "grep -qx 'claude plugin install atlassian@claude-plugins-official --scope user' $T/installs.log && grep -qx 'codex plugin add github@openai-curated-remote' $T/installs.log && ! grep -q 'marketplace' $T/installs.log"
