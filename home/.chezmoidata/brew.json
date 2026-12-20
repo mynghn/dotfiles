@@ -7,7 +7,6 @@
     "universal-ctags",
     "ast-grep",
     "gopls",
-    "typescript-language-server",
-    "pyright"
+    "typescript-language-server"
   ]
 }
