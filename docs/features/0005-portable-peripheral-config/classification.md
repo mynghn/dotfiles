@@ -10,7 +10,7 @@ The rules are in [design.md](design.md). Every file may keep peripheral parts.
 |---|---|---|---|
 | `~/.zshrc` | oh-my-zsh setup (`ZSH`, empty theme, `plugins=(git zsh-syntax-highlighting zsh-autosuggestions fast-syntax-highlighting)`), `starship init` | Toolchain installer lines (sdkman, nvm, pyenv, phpenv/phpbrew + PHP build options, maven, deno, gcloud, bun), `BUF_TOKEN`, AWS SSO helper + kubectl-prod/dev aliases, the `gh()` mynghn account router | About 70 lines of commented-out oh-my-zsh template |
 | `~/.zshenv` | `brew shellenv` | Work secrets (`SOCAR_DB_*`, `ACCOUNTS_DRIVER_LICENSE_TOKEN`), `TEMPORAL_TARGET`,  | `CODEX_GITHUB_PERSONAL_ACCESS_TOKEN` (no consumer left; plaintext PAT, so revoke it) |
-| `~/.zprofile` | — | JetBrains Toolbox and pipx PATH lines | `brew shellenv` duplicated from `.zshenv` |
+| `~/.zprofile` | `portable` region: `brew shellenv` again, after macOS's `path_helper`, so login shells (terminals, agent shells) find Homebrew's tools before the system's. Not a duplicate of `.zshenv`: `path_helper` runs between the two | JetBrains Toolbox, pipx and Antigravity PATH lines | — |
 | `~/.profile`, `~/.bash_profile` | — | deno and sdkman installer lines | — |
 
 The oh-my-zsh custom plugins (`zsh-syntax-highlighting`, `zsh-autosuggestions`, `fast-syntax-highlighting`) are git checkouts. If the plugin list is portable, those checkouts need to be portable too, as chezmoi externals.

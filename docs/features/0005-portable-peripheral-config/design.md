@@ -23,7 +23,7 @@ Status: built 2026-12-11. The working rules and recipes are in the repo [AGENTS.
 | `~/.local/bin/dbhub` | Whole file: the command that starts one DBHub server (`npx @bytebase/dbhub@latest`) for every database on the machine. Databases are peripheral (this repo is public): `dbhub setup <name>` (through gum on a terminal) stores type, connection, description and read-only (the default) in the Keychain, never in a file; at start the command regenerates `~/.config/dbhub/dbhub.toml` with placeholders only | Plain source file |
 | `~/.config/zed/settings.json` | 19 hand-tuned leaves | Python JSONC modifier |
 | `~/.agents/.skill-lock.json` | archify and find-skills entries (`.chezmoidata/skills.json`). The npx installer installs only these. | Templated jq modifier |
-| `~/.zshrc`, `~/.zshenv` | `portable` region: oh-my-zsh + plugins and starship; brew shell environment | `region.py` |
+| `~/.zshrc`, `~/.zshenv`, `~/.zprofile` | `portable` region: oh-my-zsh + plugins and starship; brew shell environment. `.zshenv` gives it to every shell; `.zprofile` loads it again in login shells, because macOS's `/etc/zprofile` (`path_helper`) runs in between and moves `/usr/bin` back in front, so Apple's `ctags`, `python3` and others would win over Homebrew's | `region.py` |
 | `~/.config/git/ignore` | `portable` region (the single global ignore file) | `region.py` |
 | `~/.gitconfig` | lfs filter; gh credential helper at `lookPath "gh"` (skipped without gh); `core.excludesfile` kept unset (deliberate permanent rule) | `git config --file` |
 | oh-my-zsh, zsh-autosuggestions, zsh-syntax-highlighting | Whole checkouts | chezmoi git-repo externals |

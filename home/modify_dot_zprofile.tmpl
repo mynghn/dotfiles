@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+# Owns one region of ~/.zprofile; the rest of the file is peripheral.
+# Region content: .chezmoitemplates/zprofile-portable.zsh. See docs/features/0005-*/design.md.
+# ~/.zshenv already loads Homebrew's environment, but in login shells macOS's
+# /etc/zprofile (path_helper) then moves /usr/bin and the other system folders
+# back in front. Loading it again here puts Homebrew's tools first.
+{{ template "region.py" . }}
+own_region("portable", {{ includeTemplate "zprofile-portable.zsh" . | toJson }}, placement="top")

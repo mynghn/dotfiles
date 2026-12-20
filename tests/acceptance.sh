@@ -420,8 +420,8 @@ sk; check "after the reinstall the new pin is recorded" "test ! -e $K/npx.log"
 rm -rf "$K/.agents/skills/find-skills"; sk
 check "a missing skill is reinstalled even with its pin recorded" "test \"\$(cat $K/npx.log)\" = find-skills"
 
-# --- owned regions: ~/.zshenv, ~/.zshrc, ~/.config/git/ignore -----------------
-for m in modify_dot_zshenv.tmpl modify_dot_zshrc.tmpl dot_config/git/modify_ignore.tmpl; do
+# --- owned regions: ~/.zshenv, ~/.zprofile, ~/.zshrc, ~/.config/git/ignore ----
+for m in modify_dot_zshenv.tmpl modify_dot_zprofile.tmpl modify_dot_zshrc.tmpl dot_config/git/modify_ignore.tmpl; do
   render "$SRC/$m" "$T/r.py"
   printf 'export MINE=1\n' | python3 "$T/r.py" > "$T/r.txt"
   modifier_cases "region: $m" "python3 $T/r.py" "$T/r.txt" \
@@ -599,6 +599,9 @@ check "Codex browser instructions load only through the T3 provider after migrat
 check "Codex hooks deployed alongside ZeroOps SessionStart" "cmp -s $T/codex.json $E/.codex/hooks.json && test -x $E/.claude/hooks/chezmoi-guard.sh && test -x $E/.claude/hooks/gh-comment-attribution.sh"
 HOME="$E" chezmoi --source "$REPO" execute-template < "$SRC/dot_codex/modify_private_config.toml.tmpl" > "$T/cfg-e2e.py"
 check "Codex config: owned tables applied outside the ZeroOps block" "python3 $T/cfg-e2e.py < $T/cfg-in | cmp -s - $E/.codex/config.toml && grep -q '^command = \"$E/.local/bin/dbhub\"' $E/.codex/config.toml"
+# A fresh login shell (env -i) runs macOS's path_helper; Homebrew must still come before /usr/bin.
+brew_first() { env -i HOME="$1" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'p=":$PATH:"; h=${p%%:/opt/homebrew/bin:*}; u=${p%%:/usr/bin:*}; [ ${#h} -lt ${#u} ]'; }
+check "login shells put Homebrew's tools ahead of the system's (skipped without Homebrew)" "test ! -x /opt/homebrew/bin/brew || brew_first $E"
 check "missing Homebrew formulae are installed" "! sed 's/^/brew /' $T/brew-expected | grep -vxF -f $T/installs.log"
 check "Claude MCP server added and the dbhub command deployed" "grep -qx 'claude mcp add-json --scope user dbhub {\"args\":\[\],\"command\":\"$E/.local/bin/dbhub\",\"type\":\"stdio\"}' $T/installs.log && test -x $E/.local/bin/dbhub && test ! -e $E/.local/bin/mysql-mcp && test ! -e $E/.config/mysql-mcp"
 check "missing always-on plugins are installed with each tool's CLI" \
