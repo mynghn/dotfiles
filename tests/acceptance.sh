@@ -605,13 +605,17 @@ check "login shells put Homebrew's tools ahead of the system's (skipped without 
 check "missing Homebrew formulae are installed" "! sed 's/^/brew /' $T/brew-expected | grep -vxF -f $T/installs.log"
 check "Claude MCP server added and the dbhub command deployed" "grep -qx 'claude mcp add-json --scope user dbhub {\"args\":\[\],\"command\":\"$E/.local/bin/dbhub\",\"type\":\"stdio\"}' $T/installs.log && test -x $E/.local/bin/dbhub && test ! -e $E/.local/bin/mysql-mcp && test ! -e $E/.config/mysql-mcp"
 check "missing always-on plugins are installed with each tool's CLI" \
-  "grep -qx 'claude plugin install atlassian@claude-plugins-official --scope user' $T/installs.log && grep -qx 'codex plugin add github@openai-curated-remote' $T/installs.log && ! grep -q 'marketplace' $T/installs.log"
+  "grep -qx 'claude plugin install atlassian@claude-plugins-official --scope user' $T/installs.log && grep -qx 'codex plugin add github@openai-curated-remote' $T/installs.log"
+check "per-project plugin marketplaces are registered with the claude CLI" \
+  "grep -qx 'claude plugin marketplace add astral-sh/agent-plugins' $T/installs.log && test \"\$(grep -c marketplace $T/installs.log)\" = 1"
+mkdir -p "$E/.claude/plugins"; printf '{"astral-sh":{}}' > "$E/.claude/plugins/known_marketplaces.json"
 check "global instructions linked for Claude and Codex" "test \"\$(readlink $E/.claude/CLAUDE.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.codex/AGENTS.md)\" = ../.config/AGENTS.md && grep -q '^<premises_and_facts>' $E/.config/AGENTS.md"
 jq '.statusLine.command="x" | .advisorModel="opus" | .spinnerTipsEnabled=false' "$E/.claude/settings.json" > "$T/s" && mv "$T/s" "$E/.claude/settings.json"
 echo 'export MORE=2' >> "$E/.zshrc"
 check "re-apply after owned + peripheral edits succeeds" "cz apply"
 check "owned value restored" "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .spinnerTipsEnabled==false' $E/.claude/settings.json"
 check "peripheral shell lines kept" "grep -q '^export MINE=1' $E/.zshrc && grep -q '^export MORE=2' $E/.zshrc"
+check "a registered marketplace is not added again" "test \"\$(grep -c 'marketplace add' $T/installs.log)\" = 1"
 check "status is clean apart from run scripts" "test -z \"\$(cz status | grep -v '^ R ')\""
 
 # Exercise the deployed handlers with Codex payloads, without sending a comment.

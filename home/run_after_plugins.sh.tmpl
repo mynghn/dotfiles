@@ -2,10 +2,17 @@
 # Make sure the always-on plugins in .chezmoidata/plugins.json are installed. The settings modifiers own the on/off switches;
 # installing is left to each tool's own CLI. Every check reads local state
 # first, so a machine that already has everything runs no install command.
-# Per-project plugins are installed by the repos that enable them.
+# Per-project plugins are installed by the repos that enable them. A repo can
+# do that only from a marketplace this machine knows, so the marketplaces listed
+# there are registered here (the CLI also records them in settings.json).
 set -uo pipefail
 
 if command -v claude >/dev/null 2>&1; then
+  known="$HOME/.claude/plugins/known_marketplaces.json"
+  for entry in{{ range $name, $repo := .plugins.claude.marketplaces }} {{ printf "%s=%s" $name $repo | quote }}{{ end }}; do
+    jq -e --arg k "${entry%%=*}" 'has($k)' "$known" >/dev/null 2>&1 \
+      || claude plugin marketplace add "${entry#*=}"
+  done
   installed="$HOME/.claude/plugins/installed_plugins.json"
   for id in{{ range .plugins.claude.on }} {{ . | quote }}{{ end }}; do
     jq -e --arg k "$id" '.plugins[$k] // [] | any(.scope == "user")' "$installed" >/dev/null 2>&1 \

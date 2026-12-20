@@ -12,7 +12,10 @@
         "astral@astral-sh",
         "bigquery-data-analytics@claude-plugins-official",
         "datadog@claude-plugins-official"
-      ]
+      ],
+      "marketplaces": {
+        "astral-sh": "astral-sh/agent-plugins"
+      }
     },
     "codex": {
       "on": [
