@@ -20,7 +20,7 @@ renamed tag leaves the old block behind as a machine's own.
 import re
 import sys
 
-BUDGET_CHARS = 2000
+BUDGET_CHARS = 2200
 
 BLOCK_RE = re.compile(r"^<([a-z_]+)>\n.*?^</\1>\n?", re.MULTILINE | re.DOTALL)
 
@@ -71,6 +71,12 @@ terms defined, no labels or shorthand you coined. Lead with the conclusion;
 be brief by cutting content, not by compressing language, and keep caveats
 and failures.
 </writing>
+
+<tools>
+When available, use rg for text search, fd for finding files, ast-grep for
+searching and rewriting code by syntax, and universal-ctags (ctags) for
+symbol indexes.
+</tools>
 """
 
 
