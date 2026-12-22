@@ -1,7 +1,7 @@
 #!/bin/sh
 # Partially manage T3 Code's ~/.t3/userdata/settings.json.
 #
-# Own the three provider drivers and launch arguments, and the Chrome instance's name.
+# Own the three provider drivers, Claude launch arguments, and the Chrome instance's name.
 # Provider environments belong to T3 and the user.
 set -eu
 
@@ -10,24 +10,12 @@ input=${raw%X}
 case "$input" in *[![:space:]]*) ;; *) printf '%s' "$input"; exit 0 ;; esac
 
 own='
-def codex_browser:
-  [
-    "Prefer native Chrome for browser control. Honor an explicit request for T3 Preview or another browser.",
-    "Use T3 Code’s delegate_task with target.providerInstanceId set to claude-chrome and target.model set to claude-haiku-5-5.",
-    "Ask the child to use Claude in Chrome. Give it the starting page, steps, allowed actions, and result to verify. Ask it to report observations and blockers.",
-    "For subsequent steps in the same browser workflow, call t3_thread_send with threadId set to the childThreadId returned by delegate_task. Leave freshContext unset.",
-    "If Haiku stalls or cannot verify the result, delegate to a stronger claude-chrome model.",
-    "Give the new session the URL to reopen in its own tab, the last verified state, and actions already attempted.",
-    "Ask it to check the current state before repeating an action that could change it."
-  ] | join(" ");
-def codex_args:
-  "-c " + (("developer_instructions=" + (codex_browser | tojson)) | tojson);
 def claude($args):
   .driver = "claudeAgent"
   | .config.launchArgs = $args;
 def own:
-  .providerInstances.codex |= (.driver = "codex" | .config.launchArgs = codex_args)
-  | .providerInstances.claudeAgent |= claude("--no-chrome --append-system-prompt-file ~/.t3/claude-browser.md")
+  .providerInstances.codex.driver = "codex"
+  | .providerInstances.claudeAgent |= claude("--no-chrome")
   | .providerInstances["claude-chrome"] |=
       (claude("--chrome --append-system-prompt-file ~/.t3/claude-chrome.md") | .displayName = "Claude w/ Chrome");
 '
