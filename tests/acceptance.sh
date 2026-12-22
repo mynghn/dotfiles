@@ -848,7 +848,19 @@ check "confirmed nested checkouts: outer removed, a commit only in a nested clon
   "test ! -e $W/outer && git -C $W/m fetch -q \$(ls $R/outer_.deps_c1-*.bundle) 'refs/heads/*:refs/heads/nested/*' && git -C $W/m log --format=%s --branches='nested/*' | grep -qx 'only in nested clone'"
 check "confirmed: over-cap worktree removed with unsaved files listed; orphan archived and removed" \
   "test ! -e $W/big -a ! -e $W/orphan && grep '\"$W/big\"' $R/receipt.jsonl | tail -1 | jq -e '.saved.not_saved == [\"big.bin\"]' && tar -tzf $R/orphan-*.files.tar.gz | grep -qx app.txt"
-check "deployed: invoke-only Claude skill, Codex policy, executable scripts under their names" \
-  "grep -qx 'disable-model-invocation: true' $E/.claude/skills/storage-cleanup/SKILL.md && grep -q 'allow_implicit_invocation: false' $E/.agents/skills/storage-cleanup/agents/openai.yaml && test -x $E/.agents/skills/storage-cleanup/scripts/survey.py -a -x $E/.agents/skills/storage-cleanup/scripts/reclaim.py && grep -q \"$E/.agents/skills/storage-cleanup/scripts/survey.py\" $E/.claude/skills/storage-cleanup/SKILL.md"
+(
+  export HOME="$W" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_NOSYSTEM=1
+  git -C "$W/m" worktree add -q "$W/auto_clean" -b auto-clean
+  git -C "$W/m" worktree add -q "$W/auto_dirty" -b auto-dirty && echo edit > "$W/auto_dirty/app.txt"
+  git -C "$W/m" worktree add -q "$W/auto_big" -b auto-big && head -c 2097152 /dev/zero > "$W/auto_big/big.bin"
+) >/dev/null 2>&1
+RA="$W/rec-auto"
+check "autonomous --remove-only rejects --confirmed and --no-pr-check" \
+  "! HOME=\"$W\" python3 \"$SC/reclaim.py\" --remove-only --confirmed --out \"$RA\" \"$W/auto_clean\" 2>/dev/null && ! HOME=\"$W\" python3 \"$SC/reclaim.py\" --remove-only --no-pr-check --out \"$RA\" \"$W/auto_clean\" 2>/dev/null"
+HOME="$W" python3 "$SC/reclaim.py" --remove-only --out "$RA" --min-idle-days 0 --salvage-cap-mb 1 "$W/auto_clean" "$W/auto_dirty" "$W/auto_big" >/dev/null 2>>"$T/sc.err"
+check "autonomous --remove-only removes clean worktrees and skips salvage/ask without writing backups" \
+  "test ! -e $W/auto_clean -a -e $W/auto_dirty/app.txt -a -e $W/auto_big/big.bin && ! ls $RA/*.patch $RA/*.bundle $RA/*.tar.gz 2>/dev/null && grep '\"$W/auto_dirty\"' $RA/receipt.jsonl | jq -e '.action == \"skipped\"'"
+check "deployed: model-invocable skills with autonomous-safe mode, Codex policy, executable scripts" \
+  "! grep -qx 'disable-model-invocation: true' $E/.claude/skills/storage-cleanup/SKILL.md && ! grep -qx 'disable-model-invocation: true' $E/.agents/skills/storage-cleanup/SKILL.md && grep -q 'allow_implicit_invocation: true' $E/.agents/skills/storage-cleanup/agents/openai.yaml && grep -q '^## Autonomous-safe mode' $E/.claude/skills/storage-cleanup/SKILL.md && grep -q -- '--remove-only' $E/.agents/skills/storage-cleanup/SKILL.md && test -x $E/.agents/skills/storage-cleanup/scripts/survey.py -a -x $E/.agents/skills/storage-cleanup/scripts/reclaim.py && grep -q \"$E/.agents/skills/storage-cleanup/scripts/survey.py\" $E/.claude/skills/storage-cleanup/SKILL.md"
 
 echo; [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

@@ -13,6 +13,10 @@ survey.py, so a worktree that changed since the survey is not removed on stale f
               saving its uncommitted changes and untracked files, then deleting it.
   skip     -> never touched
 
+With --remove-only (autonomous-safe mode), only worktrees whose fresh verdict is
+'remove' are touched; 'salvage', 'ask', and 'skip' are all left alone, and
+--confirmed / --no-pr-check are rejected.
+
 Read-only folders (Go module sources, for example) are made writable when a removal
 fails on them. A run that was interrupted can be resumed with a new --out folder;
 saved copies are never overwritten.
@@ -196,17 +200,17 @@ def nested_clone(n, out, cap):
     return saved
 
 
-def reclaim_worktree(path, loc, out, ctx, confirmed):
+def reclaim_worktree(path, loc, out, ctx, confirmed, remove_only=False):
     """Act on one linked worktree by its fresh verdict. Returns receipt fields."""
     main_wt, admin, locked = loc
     f = survey.inspect(path, main_wt, admin, locked, ctx)
     rec = {"repo": main_wt, "branch": f.get("branch"), "head": f.get("head"), "verdict": f["verdict"]}
-    if f["verdict"] == "ask" and confirmed and f.get("nested_checkouts"):
+    if f["verdict"] == "ask" and confirmed and not remove_only and f.get("nested_checkouts"):
         rec["nested"] = []
         for n in sorted(f["nested_checkouts"], key=lambda p: -p.count("/")):
             inner = locate(n)
             if inner:
-                sub = reclaim_worktree(n, inner, out, ctx, confirmed)
+                sub = reclaim_worktree(n, inner, out, ctx, confirmed, remove_only=remove_only)
                 if sub["action"] == "skipped":
                     raise RuntimeError(f"nested worktree {n} cannot be removed: {sub.get('reasons')}")
                 rec["nested"].append({"path": n, **sub})
@@ -217,6 +221,8 @@ def reclaim_worktree(path, loc, out, ctx, confirmed):
     if f["verdict"] == "remove":
         remove_worktree(main_wt, path, force=False)
         rec["action"] = "removed"
+    elif remove_only:
+        rec.update(action="skipped", reasons=f["reasons"] + [f"verdict is '{f['verdict']}', skipped by --remove-only"])
     elif f["verdict"] == "salvage" or (f["verdict"] == "ask" and confirmed and not f.get("nested_checkouts")):
         rec["saved"] = salvage(f, out, ctx["cap"], partial=f["verdict"] == "ask")
         remove_worktree(main_wt, path, force=True)
@@ -261,11 +267,17 @@ def main():
     ap.add_argument("paths", nargs="+", help="absolute worktree paths, usually from survey.py")
     ap.add_argument("--confirmed", action="store_true",
                     help="the user approved removing these paths even where the verdict is 'ask' (orphans, over-cap)")
+    ap.add_argument("--remove-only", action="store_true",
+                    help="autonomous-safe mode: only remove worktrees with fresh verdict 'remove' (no salvage, no --force, no ask)")
     ap.add_argument("--out", default=os.path.join(HOME, "storage-recovery", time.strftime("%Y%m%d-%H%M%S")))
     ap.add_argument("--min-idle-days", type=float, default=3)
     ap.add_argument("--salvage-cap-mb", type=int, default=200)
     ap.add_argument("--no-pr-check", action="store_true", help="do not hold back worktrees whose branch has an open pull request")
     args = ap.parse_args()
+    if args.remove_only and args.confirmed:
+        sys.exit("--remove-only cannot be combined with --confirmed")
+    if args.remove_only and args.no_pr_check:
+        sys.exit("--remove-only cannot be combined with --no-pr-check")
     if any(not os.path.isabs(p) for p in args.paths):
         sys.exit("paths must be absolute")
     os.makedirs(args.out, mode=0o700, exist_ok=True)
@@ -286,7 +298,7 @@ def main():
                 else:
                     rec.update(action="removed orphan", saved=orphan(path, args.out, ctx))
             else:
-                rec.update(reclaim_worktree(path, loc, args.out, ctx, args.confirmed))
+                rec.update(reclaim_worktree(path, loc, args.out, ctx, args.confirmed, remove_only=args.remove_only))
         except Exception as e:  # one failure must not stop the batch; the receipt records it
             rec.update(action="failed", error=str(e))
         counts[rec["action"]] = counts.get(rec["action"], 0) + 1

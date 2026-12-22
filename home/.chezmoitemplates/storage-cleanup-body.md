@@ -2,9 +2,18 @@
 
 Free disk space on this machine by deleting what is provably disposable, including things that look precious at first glance: agent worktrees, their leftover files, tool caches.
 
-**Run only on explicit request.** If the user did not name this skill in their current message (`/storage-cleanup`, `$storage-cleanup`, or "run the storage-cleanup skill"), stop now and do nothing. Being loaded or matched by topic is not a request.
+## Choose the mode first
 
-The user invoked this skill on purpose. That invocation is their consent to delete everything that meets the rules below without asking. Do not ask per item, do not ask "shall I proceed", and do not stop at a report unless the user said "report only". Ask once, at the end, about the items the rules cannot settle.
+This skill has two distinct modes. Pick the mode before doing anything; if neither condition holds, **stop now and do nothing**. Mentioning "clean up", "disk", or "worktrees" in an unrelated request is never a trigger.
+
+| Mode | When to use | Scope |
+|---|---|---|
+| **Full mode** | The user explicitly invoked this skill (`/storage-cleanup`, `$storage-cleanup`, or asked to free local disk space). | Full procedure (Steps 1–6): `remove` and `salvage` worktrees, tool caches, inspected app caches, idle dependency folders, and the Step 5 ask-once list. |
+| **Autonomous-safe mode** | The user did **not** ask for disk cleanup (or asked for `autonomous` mode explicitly), **and** an unattended or long session hits `ENOSPC` ("No space left on device") or free space on `/System/Volumes/Data` (`~` outside macOS) is below **20 GiB** (5% on disks under 400 GiB). | Autonomous-safe procedure only: fast lossless tool prunes and strictly clean (`remove`-verdict) idle worktrees, stopping as soon as headroom is restored. |
+
+In Full mode, the user's explicit invocation is consent to delete everything that meets the Full mode rules without asking per item, without asking "shall I proceed", and without stopping at a report unless they said "report only". Ask once, at the end, about items the rules cannot settle.
+
+In Autonomous-safe mode, never run Full mode steps — even if free space stays low after the safe steps finish. Report the shortage and let the user decide.
 
 ## The rule
 
@@ -28,7 +37,61 @@ When deleting by hand, use literal absolute paths. Never build an `rm` target fr
 
 If the agent's permission system refuses a deletion, stop that item and give the user the exact command to run or approve. Do not split it into narrower commands to get past the refusal.
 
-## Procedure
+## Autonomous-safe mode
+
+Use this section when triggered autonomously during a long session (or when explicitly invoked with `autonomous`). All items in **Never** above still apply, plus stricter rules below.
+
+- **Stop target:** stop as soon as free space reaches **30 GiB** (or the space needed for the blocked step plus 10 GiB, whichever is higher) and return to the main task.
+
+### A1. Verify the trigger
+
+Run `df -h /System/Volumes/Data` (macOS) or `df -h ~`. Unless the user explicitly asked for `autonomous` mode, stop and do nothing if free space is at least 20 GiB and no `ENOSPC` error occurred.
+
+### A2. Lossless tool-owned caches first
+
+Run only the fast, tool-owned prune commands that are installed, one at a time, re-measuring free space after each and stopping once the stop target is met:
+
+- `go clean -cache`
+- `uv cache prune` (never `uv cache clean`)
+- `pnpm store prune`
+- `npm cache clean --force`
+- `brew cleanup`
+- `podman image prune -f` and `podman builder prune -f` (dangling images and build cache only; if macOS free space did not move, run `podman machine ssh sudo fstrim -av`)
+
+Skip any tool that is not installed, currently busy in another process, or refused by the permission system. Never wait on user approval or work around a refusal.
+
+### A3. Strictly clean worktrees only (if still below target)
+
+If free space is still below the stop target after Step A2, run a read-only survey with a stricter **7-day** idle window:
+
+```sh
+python3 {{ .chezmoi.homeDir }}/.agents/skills/storage-cleanup/scripts/survey.py --min-idle-days 7 > "$TMPDIR/storage-survey.json"
+```
+
+Exclude checkouts of unsettled T3 Code threads and pinned/unarchived Codex chats (same checks as Step 2 below). Then remove **only** `verdict == "remove"` worktrees, one batch of up to 50 at a time, re-measuring after each batch and stopping once the stop target is met:
+
+```sh
+out=~/storage-recovery/$(date +%Y%m%d-%H%M%S)-auto
+jq -j '[.worktrees[] | select(.verdict == "remove")][:50][] | .path + "\u0000"' "$TMPDIR/storage-survey.json" \
+  | xargs -0 python3 {{ .chezmoi.homeDir }}/.agents/skills/storage-cleanup/scripts/reclaim.py --remove-only --min-idle-days 7 --out "$out"
+```
+
+`reclaim.py --remove-only` enforces the autonomous boundary in code: it removes only worktrees whose fresh verdict is `remove` (no `--force`, no salvage tarballs/bundles), skips `salvage`/`ask`/`skip` untouched, and rejects `--confirmed` and `--no-pr-check`.
+
+### Forbidden in autonomous-safe mode
+
+- Never remove `salvage` or `ask` worktrees (no uncommitted changes, untracked files, detached commits, orphans, or nested checkouts — even with backup).
+- Never pass `--confirmed` or `--no-pr-check`.
+- Never inspect or delete inside `~/Library/Caches` or `~/.cache` by hand.
+- Never delete dependency folders (`node_modules`, `.venv`, `target`, `build`) in main checkouts.
+- Never remove containers, volumes, tagged images (`podman rmi`), or run `uv cache clean` / `go clean -modcache`.
+- Never pause to ask Step 5 questions.
+
+### A4. Log and resume
+
+Record concisely in your session output why autonomous-safe mode ran, free space before and after, what was pruned/removed (including the `receipt.jsonl` path if worktrees were removed), and any refused commands. Then resume the blocked task — or stop and report clearly if disk space is still too low to continue.
+
+## Full mode procedure (explicit user invocation only)
 
 If the invocation names a target ("free 50 GB") stop once it is reached. If it says "report only", run steps 1 and 2 and the inventory parts of 3 and 4, delete nothing, and report.
 

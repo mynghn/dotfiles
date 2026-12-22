@@ -1,8 +1,8 @@
 ---
 name: storage-cleanup
-description: Free local disk space by deleting what is provably disposable — abandoned agent git worktrees, their leftovers, tool caches, idle dependency folders — saving anything unique first and asking once about the rest.
+description: Free local disk space from disposable agent git worktrees, tool caches, and idle dependency folders. Use when the user explicitly requests disk cleanup (full mode), or autonomously ONLY when blocked by ENOSPC or critically low free space (< 20 GiB) during a long session (autonomous-safe mode: lossless tool prunes and clean worktrees only).
 metadata:
-  short-description: Reclaim disk space from agent worktrees and caches
+  short-description: Reclaim disk space (full on request, safe-only on low disk)
 ---
 
 {{ template "storage-cleanup-body.md" . }}
