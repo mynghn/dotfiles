@@ -4,7 +4,6 @@
     "dbhub": {"command": ".local/bin/dbhub", "args": []}
   },
   "antigravityRemoteMcp": {
-    "atlassian": "https://mcp.atlassian.com/v2/mcp",
-    "slack": "https://mcp.slack.com/mcp"
+    "atlassian": "https://mcp.atlassian.com/v2/mcp"
   }
 }
