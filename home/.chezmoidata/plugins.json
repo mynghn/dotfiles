@@ -2,13 +2,13 @@
   "plugins": {
     "claude": {
       "on": [
-        "atlassian@claude-plugins-official"
+        "atlassian@claude-plugins-official",
+        "gopls-lsp@claude-plugins-official",
+        "typescript-lsp@claude-plugins-official"
       ],
       "projectOnly": [
         "php-lsp@claude-plugins-official",
         "kotlin-lsp@claude-plugins-official",
-        "typescript-lsp@claude-plugins-official",
-        "gopls-lsp@claude-plugins-official",
         "astral@astral-sh",
         "bigquery-data-analytics@claude-plugins-official",
         "datadog@claude-plugins-official"

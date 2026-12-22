@@ -33,8 +33,8 @@ render "$SRC/dot_claude/modify_settings.json.tmpl" "$T/claude.sh"
 sh "$T/claude.sh" < /dev/null > "$T/claude.json"
 modifier_cases "claude settings.json" "sh $T/claude.sh" "$T/claude.json" \
   "jq '.spinnerTipsEnabled=false | .enabledPlugins[\"mine@local\"]=true | .extraKnownMarketplaces[\"mine\"].source={\"source\":\"github\",\"repo\":\"me/mine\"} | .allowedMcpServers += [{\"serverName\":\"local\"}] | .hooks.PreToolUse += [{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"~/.claude/hooks/mine.sh\"}]}]'" \
-  "jq '.statusLine.command=\"x\" | .advisorModel=\"opus\" | .enabledPlugins[\"atlassian@claude-plugins-official\"]=false | .enabledPlugins[\"php-lsp@claude-plugins-official\"]=true'" \
-  "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .enabledPlugins[\"atlassian@claude-plugins-official\"]==true and .enabledPlugins[\"php-lsp@claude-plugins-official\"]==false'" \
+  "jq '.statusLine.command=\"x\" | .advisorModel=\"opus\" | .enabledPlugins[\"typescript-lsp@claude-plugins-official\"]=false | .enabledPlugins[\"gopls-lsp@claude-plugins-official\"]=false | .enabledPlugins[\"atlassian@claude-plugins-official\"]=false | .enabledPlugins[\"php-lsp@claude-plugins-official\"]=true'" \
+  "jq -e '.statusLine.command==\"~/.claude/statusline.sh\" and .advisorModel==\"fable\" and .enabledPlugins[\"typescript-lsp@claude-plugins-official\"]==true and .enabledPlugins[\"gopls-lsp@claude-plugins-official\"]==true and .enabledPlugins[\"atlassian@claude-plugins-official\"]==true and .enabledPlugins[\"php-lsp@claude-plugins-official\"]==false'" \
   "jq -e '.spinnerTipsEnabled==false and .enabledPlugins[\"mine@local\"]==true and .extraKnownMarketplaces[\"mine\"].source.repo==\"me/mine\" and (.allowedMcpServers|map(select(.serverName==\"local\"))|length)==1 and (.hooks.PreToolUse|length)==4'"
 
 check "connector allowlist entries are not owned: a removed Slack entry stays removed" \
@@ -697,7 +697,7 @@ check "login shells put Homebrew's tools ahead of the system's (skipped without 
 check "missing Homebrew formulae are installed" "! sed 's/^/brew /' $T/brew-expected | grep -vxF -f $T/installs.log"
 check "Claude MCP server added and the dbhub command deployed" "grep -qx 'claude mcp add-json --scope user dbhub {\"args\":\[\],\"command\":\"$E/.local/bin/dbhub\",\"type\":\"stdio\"}' $T/installs.log && test -x $E/.local/bin/dbhub && test ! -e $E/.local/bin/mysql-mcp && test ! -e $E/.config/mysql-mcp"
 check "missing always-on plugins are installed with each tool's CLI" \
-  "grep -qx 'claude plugin install atlassian@claude-plugins-official --scope user' $T/installs.log && grep -qx 'codex plugin add github@openai-curated-remote' $T/installs.log"
+  "grep -qx 'claude plugin install atlassian@claude-plugins-official --scope user' $T/installs.log && grep -qx 'claude plugin install gopls-lsp@claude-plugins-official --scope user' $T/installs.log && grep -qx 'claude plugin install typescript-lsp@claude-plugins-official --scope user' $T/installs.log && grep -qx 'codex plugin add github@openai-curated-remote' $T/installs.log"
 check "per-project plugin marketplaces are registered with the claude CLI" \
   "grep -qx 'claude plugin marketplace add astral-sh/agent-plugins' $T/installs.log && test \"\$(grep -c marketplace $T/installs.log)\" = 1"
 mkdir -p "$E/.claude/plugins"; printf '{"astral-sh":{}}' > "$E/.claude/plugins/known_marketplaces.json"
