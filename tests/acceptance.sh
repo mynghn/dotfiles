@@ -863,4 +863,7 @@ check "autonomous --remove-only removes clean worktrees and skips salvage/ask wi
 check "deployed: model-invocable skills with autonomous-safe mode, Codex policy, executable scripts" \
   "! grep -qx 'disable-model-invocation: true' $E/.claude/skills/storage-cleanup/SKILL.md && ! grep -qx 'disable-model-invocation: true' $E/.agents/skills/storage-cleanup/SKILL.md && grep -q 'allow_implicit_invocation: true' $E/.agents/skills/storage-cleanup/agents/openai.yaml && grep -q '^## Autonomous-safe mode' $E/.claude/skills/storage-cleanup/SKILL.md && grep -q -- '--remove-only' $E/.agents/skills/storage-cleanup/SKILL.md && test -x $E/.agents/skills/storage-cleanup/scripts/survey.py -a -x $E/.agents/skills/storage-cleanup/scripts/reclaim.py && grep -q \"$E/.agents/skills/storage-cleanup/scripts/survey.py\" $E/.claude/skills/storage-cleanup/SKILL.md"
 
+check "deployed: model-routing skill in both ~/.agents/skills and ~/.claude/skills with identical shared body" \
+  "test -f $E/.agents/skills/model-routing/SKILL.md -a -f $E/.claude/skills/model-routing/SKILL.md && cmp -s <(awk 'c==2{print} /^---$/{c++}' $E/.agents/skills/model-routing/SKILL.md) <(awk 'c==2{print} /^---$/{c++}' $E/.claude/skills/model-routing/SKILL.md) && grep -q '^# model-routing$' $E/.claude/skills/model-routing/SKILL.md"
+
 echo; [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
