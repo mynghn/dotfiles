@@ -1,0 +1,32 @@
+#!/bin/sh
+# Partially manage ~/.gemini/config/config.json (see docs/features/0005-*/design.md).
+# Owned: "command(gh)" in userSettings.globalPermissionGrants.allow.
+# Peripheral: all other settings, plugins, sidecars, and permission grants.
+# Conforming input passes byte for byte.
+set -eu
+raw=$(cat; printf X)
+input=${raw%X}
+case "$input" in
+  *[![:space:]]*) ;;
+  *) printf '%s' "$input"; exit 0 ;;
+esac
+
+own='
+def owned_allow: ["command(gh)"];
+def own:
+  (.userSettings.globalPermissionGrants.allow // []) as $have
+  | .userSettings.globalPermissionGrants.allow =
+      $have + [owned_allow[] | select(IN($have[]) | not)];
+'
+
+if printf '%s' "$input" | jq -e "$own . == own" >/dev/null; then
+  printf '%s' "$input"
+  exit 0
+fi
+
+out=$(printf '%s' "$input" | jq "$own own")
+case "$input" in
+  *'
+') printf '%s\n' "$out" ;;
+  *) printf '%s' "$out" ;;
+esac

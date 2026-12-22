@@ -404,11 +404,22 @@ gemini_mcp="sh $T/gemini-mcp.sh"
 $gemini_mcp < /dev/null > "$T/gemini-mcp.json"
 modifier_cases "gemini mcp_config.json" "$gemini_mcp" "$T/gemini-mcp.json" \
   "jq '.mcpServers.mine={\"serverUrl\":\"https://example.com/mcp\"} | .mcpServers.dbhub.env={\"A\":\"1\"} | .mcpServers.dbhub.disabled=false | .mcpServers.slack.disabled=true | .note=\"local\"'" \
-  "jq '.mcpServers.dbhub.command=\"x\" | .mcpServers.github.serverUrl=\"https://wrong\" | del(.mcpServers.atlassian)'" \
-  "jq -e '.mcpServers.dbhub.command==\"$T/gm/.local/bin/dbhub\" and .mcpServers.github.serverUrl==\"https://api.githubcopilot.com/mcp/\" and .mcpServers.atlassian.serverUrl==\"https://mcp.atlassian.com/v2/mcp\" and .mcpServers.slack.serverUrl==\"https://mcp.slack.com/mcp\"'" \
+  "jq '.mcpServers.dbhub.command=\"x\" | .mcpServers.slack.serverUrl=\"https://wrong\" | del(.mcpServers.atlassian)'" \
+  "jq -e '.mcpServers.dbhub.command==\"$T/gm/.local/bin/dbhub\" and .mcpServers.atlassian.serverUrl==\"https://mcp.atlassian.com/v2/mcp\" and .mcpServers.slack.serverUrl==\"https://mcp.slack.com/mcp\"'" \
   "jq -e '.mcpServers.mine.serverUrl==\"https://example.com/mcp\" and .mcpServers.dbhub.env=={\"A\":\"1\"} and .mcpServers.dbhub.disabled==false and .mcpServers.slack.disabled==true and .note==\"local\"'"
-check "gemini mcp_config.json: empty file gets all four owned servers" \
-  "printf '' | $gemini_mcp | jq -e '(.mcpServers | keys) == [\"atlassian\",\"dbhub\",\"github\",\"slack\"] and (.mcpServers.dbhub | has(\"args\") | not)'"
+check "gemini mcp_config.json: empty file gets the three owned servers" \
+  "printf '' | $gemini_mcp | jq -e '(.mcpServers | keys) == [\"atlassian\",\"dbhub\",\"slack\"] and (.mcpServers.dbhub | has(\"args\") | not)'"
+
+# --- ~/.gemini/config/config.json -------------------------------------------
+gemini_cfg="sh $SRC/dot_gemini/config/modify_private_config.json"
+printf '{"userSettings":{"globalPermissionGrants":{"allow":["read_file(/a)"]}}}\n' | $gemini_cfg > "$T/gemini-cfg.json"
+modifier_cases "gemini config.json" "$gemini_cfg" "$T/gemini-cfg.json" \
+  "jq '.plugins={\"socar-aicc\":{}} | .userSettings.globalPermissionGrants.allow += [\"read_file(/b)\"]'" \
+  "jq '.userSettings.globalPermissionGrants.allow = [.userSettings.globalPermissionGrants.allow[] | select(. != \"command(gh)\")]'" \
+  "jq -e '.userSettings.globalPermissionGrants.allow | index(\"command(gh)\") != null'" \
+  "jq -e '.plugins=={\"socar-aicc\":{}} and (.userSettings.globalPermissionGrants.allow | index(\"read_file(/b)\") != null)'"
+check "gemini config.json: empty file stays empty" \
+  "test -z \"\$($gemini_cfg < /dev/null)\""
 
 # --- ~/.gemini/config/hooks.json --------------------------------------------
 gemini_hooks="sh $SRC/dot_gemini/config/modify_hooks.json"
@@ -645,7 +656,7 @@ check "per-project plugin marketplaces are registered with the claude CLI" \
 mkdir -p "$E/.claude/plugins"; printf '{"astral-sh":{}}' > "$E/.claude/plugins/known_marketplaces.json"
 check "global instructions linked for Claude, Codex and Antigravity" "test \"\$(readlink $E/.claude/CLAUDE.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.codex/AGENTS.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.gemini/config/AGENTS.md)\" = ../../.config/AGENTS.md && grep -q '^<premises_and_facts>' $E/.config/AGENTS.md"
 check "Antigravity skills.json, mcp_config.json and hooks.json deployed" \
-  "jq -e '.entries==[{\"path\":\"~/.agents/skills\"}]' $E/.gemini/config/skills.json && jq -e '(.mcpServers | keys)==[\"atlassian\",\"dbhub\",\"github\",\"slack\"] and .mcpServers.dbhub.command==\"$E/.local/bin/dbhub\" and .mcpServers.github.serverUrl==\"https://api.githubcopilot.com/mcp/\"' $E/.gemini/config/mcp_config.json && jq -e 'keys==[\"chezmoi-guard\",\"gh-comment-attribution\"]' $E/.gemini/config/hooks.json"
+  "jq -e '.entries==[{\"path\":\"~/.agents/skills\"}]' $E/.gemini/config/skills.json && jq -e '(.mcpServers | keys)==[\"atlassian\",\"dbhub\",\"slack\"] and .mcpServers.dbhub.command==\"$E/.local/bin/dbhub\" and .mcpServers.atlassian.serverUrl==\"https://mcp.atlassian.com/v2/mcp\"' $E/.gemini/config/mcp_config.json && jq -e 'keys==[\"chezmoi-guard\",\"gh-comment-attribution\"]' $E/.gemini/config/hooks.json"
 jq '.statusLine.command="x" | .advisorModel="opus" | .spinnerTipsEnabled=false' "$E/.claude/settings.json" > "$T/s" && mv "$T/s" "$E/.claude/settings.json"
 echo 'export MORE=2' >> "$E/.zshrc"
 check "re-apply after owned + peripheral edits succeeds" "cz apply"
