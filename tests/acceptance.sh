@@ -399,7 +399,7 @@ check "gemini skills.json: blank file gets the shared skills entry" \
   "printf ' \n' | $gemini_skills | jq -e '.entries==[{\"path\":\"~/.agents/skills\"}]'"
 
 # --- ~/.gemini/config/mcp_config.json ---------------------------------------
-HOME="$T/gm" render "$SRC/dot_gemini/config/modify_mcp_config.json.tmpl" "$T/gemini-mcp.sh"
+HOME="$T/gm" render "$SRC/dot_gemini/config/modify_private_mcp_config.json.tmpl" "$T/gemini-mcp.sh"
 gemini_mcp="sh $T/gemini-mcp.sh"
 $gemini_mcp < /dev/null > "$T/gemini-mcp.json"
 modifier_cases "gemini mcp_config.json" "$gemini_mcp" "$T/gemini-mcp.json" \
