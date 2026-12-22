@@ -432,6 +432,36 @@ modifier_cases "gemini hooks.json" "$gemini_hooks" "$T/gemini-hooks.json" \
 check "gemini hooks.json: blank file gets both owned hooks" \
   "printf ' \n' | $gemini_hooks | jq -e 'keys==[\"chezmoi-guard\",\"gh-comment-attribution\"]'"
 
+# --- ~/.t3/userdata/providers/antigravity/*/config/ -------------------------
+echo "t3 antigravity script"
+TA="$T/t3-agy"; mkdir -p "$TA"
+t3_agy() { HOME="$TA" bash "$SRC/run_after_t3-antigravity.sh"; }
+check "t3 antigravity: no instances yet is a no-op" "t3_agy && test ! -e $TA/.t3"
+mkdir -p "$TA/.t3/userdata/providers/antigravity/inst-a/config" "$TA/.t3/userdata/providers/antigravity/inst-b/config" "$TA/.t3/userdata/providers/antigravity/inst-c/config"
+printf '{"plugins":{"swarm":{"enabled":true}}}\n' > "$TA/.t3/userdata/providers/antigravity/inst-a/config/config.json"
+chmod 600 "$TA/.t3/userdata/providers/antigravity/inst-a/config/config.json"
+printf '{"userSettings":{"globalPermissionGrants":{"allow":["read_file(/a)"]}}}' > "$TA/.t3/userdata/providers/antigravity/inst-b/config/config.json"
+chmod 600 "$TA/.t3/userdata/providers/antigravity/inst-b/config/config.json"
+printf 'custom\n' > "$TA/.t3/userdata/providers/antigravity/inst-b/config/AGENTS.md"
+ln -s /custom/plugins "$TA/.t3/userdata/providers/antigravity/inst-b/config/plugins"
+t3_agy
+check "t3 antigravity: missing symlinks point to ~/.gemini/config/" \
+  "test \"\$(readlink $TA/.t3/userdata/providers/antigravity/inst-a/config/plugins)\" = $TA/.gemini/config/plugins && test \"\$(readlink $TA/.t3/userdata/providers/antigravity/inst-a/config/AGENTS.md)\" = $TA/.gemini/config/AGENTS.md && test \"\$(readlink $TA/.t3/userdata/providers/antigravity/inst-a/config/hooks.json)\" = $TA/.gemini/config/hooks.json && test \"\$(readlink $TA/.t3/userdata/providers/antigravity/inst-b/config/hooks.json)\" = $TA/.gemini/config/hooks.json"
+check "t3 antigravity: existing file and symlink are left untouched" \
+  "test ! -L $TA/.t3/userdata/providers/antigravity/inst-b/config/AGENTS.md && grep -qx custom $TA/.t3/userdata/providers/antigravity/inst-b/config/AGENTS.md && test \"\$(readlink $TA/.t3/userdata/providers/antigravity/inst-b/config/plugins)\" = /custom/plugins"
+check "t3 antigravity: config.json merges command(gh), keeps peripheral keys, mode 0600 and newline style" \
+  "jq -e '.plugins.swarm.enabled==true and .userSettings.globalPermissionGrants.allow==[\"command(gh)\"]' $TA/.t3/userdata/providers/antigravity/inst-a/config/config.json && test \"\$(stat -f %Lp $TA/.t3/userdata/providers/antigravity/inst-a/config/config.json)\" = 600 && test \"\$(tail -c 1 $TA/.t3/userdata/providers/antigravity/inst-a/config/config.json | wc -l | tr -d ' ')\" = 1 && jq -e '.userSettings.globalPermissionGrants.allow==[\"read_file(/a)\",\"command(gh)\"]' $TA/.t3/userdata/providers/antigravity/inst-b/config/config.json && test \"\$(stat -f %Lp $TA/.t3/userdata/providers/antigravity/inst-b/config/config.json)\" = 600 && test \"\$(tail -c 1 $TA/.t3/userdata/providers/antigravity/inst-b/config/config.json | wc -l | tr -d ' ')\" = 0"
+check "t3 antigravity: missing config.json is not created" \
+  "test ! -e $TA/.t3/userdata/providers/antigravity/inst-c/config/config.json"
+ino_a=$(stat -f %i "$TA/.t3/userdata/providers/antigravity/inst-a/config/config.json")
+cp "$TA/.t3/userdata/providers/antigravity/inst-a/config/config.json" "$TA/a-before.json"
+t3_agy
+check "t3 antigravity: conforming config.json is untouched on re-run" \
+  "test \"\$(stat -f %i $TA/.t3/userdata/providers/antigravity/inst-a/config/config.json)\" = $ino_a && cmp -s $TA/a-before.json $TA/.t3/userdata/providers/antigravity/inst-a/config/config.json"
+printf '{invalid\n' > "$TA/.t3/userdata/providers/antigravity/inst-c/config/config.json"
+check "t3 antigravity: invalid config.json fails loudly without overwriting" \
+  "! t3_agy 2>/dev/null && grep -qx '{invalid' $TA/.t3/userdata/providers/antigravity/inst-c/config/config.json"
+
 # --- ~/.agents/.skill-lock.json ---------------------------------------------
 render "$SRC/dot_agents/modify_dot_skill-lock.json.tmpl" "$T/lock.sh"
 sh "$T/lock.sh" < /dev/null > "$T/lock.json"
@@ -571,8 +601,8 @@ check "release keeps user credentials and disabled plugin settings" \
 echo "release (run_once_before_20261222 t3 claude-chrome preference)"
 TC="$T/t3-chrome-rel"; mkdir -p "$TC/.t3/userdata"
 t3_rel="$SRC/run_once_before_20261222-release-t3-claude-chrome-preference.py"
-git -C "$REPO" show HEAD:home/private_dot_t3/claude-browser.md > "$TC/.t3/claude-browser.md"
-git -C "$REPO" show HEAD:home/private_dot_t3/private_userdata/modify_private_settings.json > "$T/t3-old.sh"
+git -C "$REPO" show e584de0^:home/private_dot_t3/claude-browser.md > "$TC/.t3/claude-browser.md"
+git -C "$REPO" show e584de0^:home/private_dot_t3/private_userdata/modify_private_settings.json > "$T/t3-old.sh"
 printf '{"providerInstances":{"codex":{"driver":"codex"}}}\n' | sh "$T/t3-old.sh" > "$TC/.t3/userdata/settings.json"
 chmod 600 "$TC/.t3/userdata/settings.json"
 HOME="$TC" python3 "$t3_rel"
@@ -635,7 +665,9 @@ for tool in claude codex; do printf '#!/bin/sh\necho "%s $*" >> "%s/installs.log
 printf '#!/bin/sh\necho "brew $*" >> "%s/installs.log"\n[ "$1" != list ]\n' "$T" > "$E/bin/brew"; chmod +x "$E/bin/brew"
 printf 'export MINE=1\n' > "$E/.zshrc"
 cz(){ HOME="$E" PATH="$E/bin:$PATH" chezmoi --source "$REPO" --exclude=externals --no-tty "$@" < /dev/null; }
-mkdir -p "$E/.t3/userdata"
+mkdir -p "$E/.t3/userdata/providers/antigravity/fake-id/config"
+printf '{"plugins":{"swarm":{"enabled":true}}}\n' > "$E/.t3/userdata/providers/antigravity/fake-id/config/config.json"
+chmod 600 "$E/.t3/userdata/providers/antigravity/fake-id/config/config.json"
 cp "$M/bin/gh" "$E/bin/gh"
 cp "$G/before" "$E/.t3/userdata/settings.json"
 echo owned > "$E/token"
@@ -672,6 +704,8 @@ mkdir -p "$E/.claude/plugins"; printf '{"astral-sh":{}}' > "$E/.claude/plugins/k
 check "global instructions linked for Claude, Codex and Antigravity" "test \"\$(readlink $E/.claude/CLAUDE.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.codex/AGENTS.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.gemini/config/AGENTS.md)\" = ../../.config/AGENTS.md && grep -q '^<premises_and_facts>' $E/.config/AGENTS.md"
 check "Antigravity skills.json, mcp_config.json and hooks.json deployed" \
   "jq -e '.entries==[{\"path\":\"~/.agents/skills\"}]' $E/.gemini/config/skills.json && jq -e '(.mcpServers | keys)==[\"atlassian\",\"dbhub\"] and .mcpServers.dbhub.command==\"$E/.local/bin/dbhub\" and .mcpServers.atlassian.serverUrl==\"https://mcp.atlassian.com/v2/mcp\"' $E/.gemini/config/mcp_config.json && jq -e 'keys==[\"chezmoi-guard\",\"gh-comment-attribution\"]' $E/.gemini/config/hooks.json"
+check "T3 Antigravity config links plugins, AGENTS.md, hooks.json and merges command(gh)" \
+  "test \"\$(readlink $E/.t3/userdata/providers/antigravity/fake-id/config/plugins)\" = $E/.gemini/config/plugins && test \"\$(readlink $E/.t3/userdata/providers/antigravity/fake-id/config/AGENTS.md)\" = $E/.gemini/config/AGENTS.md && test \"\$(readlink $E/.t3/userdata/providers/antigravity/fake-id/config/hooks.json)\" = $E/.gemini/config/hooks.json && jq -e '.plugins.swarm.enabled==true and .userSettings.globalPermissionGrants.allow==[\"command(gh)\"]' $E/.t3/userdata/providers/antigravity/fake-id/config/config.json && test \"\$(stat -f %Lp $E/.t3/userdata/providers/antigravity/fake-id/config/config.json)\" = 600"
 jq '.statusLine.command="x" | .advisorModel="opus" | .spinnerTipsEnabled=false' "$E/.claude/settings.json" > "$T/s" && mv "$T/s" "$E/.claude/settings.json"
 echo 'export MORE=2' >> "$E/.zshrc"
 check "re-apply after owned + peripheral edits succeeds" "cz apply"
