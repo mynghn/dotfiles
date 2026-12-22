@@ -27,7 +27,10 @@ Status: built 2026-12-11. The working rules and recipes are in the repo [AGENTS.
 | `~/.config/git/ignore` | `portable` region (the single global ignore file) | `region.py` |
 | `~/.gitconfig` | lfs filter; gh credential helper at `lookPath "gh"` (skipped without gh); `core.excludesfile` kept unset (deliberate permanent rule) | `git config --file` |
 | oh-my-zsh, zsh-autosuggestions, zsh-syntax-highlighting | Whole checkouts | chezmoi git-repo externals |
-| `~/.config/AGENTS.md` | Owned tagged blocks at the head; other blocks pass through. `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` link here | Python modifier |
+| `~/.config/AGENTS.md` | Owned tagged blocks at the head; other blocks pass through. `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/config/AGENTS.md` link here | Python modifier |
+| `~/.gemini/config/skills.json` | The `{"path": "~/.agents/skills"}` entry in `.entries`, so Antigravity discovers shared and Skills CLI-installed skills. Other entries and `inherits` pass through | jq modifier |
+| `~/.gemini/config/mcp_config.json` | `command` (and non-empty `args`) of chezmoi's stdio MCP servers in `.chezmoidata/mcp.json` (`dbhub`), plus `serverUrl` for `github` (`claudeGithubUrl`), `atlassian` and `slack` (`antigravityRemoteMcp`). Matches the schema written by `agy mcp add`. Other keys (`disabled`, `env`, `headers`, `timeoutSeconds`), other servers, and top-level keys pass through | Templated jq modifier |
+| `~/.gemini/config/hooks.json` | Top-level `chezmoi-guard` and `gh-comment-attribution` `PreToolUse` hook entries (invoking the shared scripts with the `antigravity` client argument). Other named hooks pass through | jq modifier |
 
 ## Release 2026-12-14 (MySQL servers)
 `run_once_before_20261214-release-mysql-mcp.py` retires the `mysql-dev` and `mysql-prod` servers of commit 645e6c6, replaced by `dbhub`: the wrapper and its two configs (hash-guarded), their allowlist entries, the Claude servers (through `claude mcp remove`, when type, command and args are still chezmoi's) and the Codex tables with their subtables (line by line, when command and args are still chezmoi's). The Keychain items `mysql-mcp-dev` and `mysql-mcp-prod` are the user's and stay.

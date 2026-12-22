@@ -387,6 +387,40 @@ modifier_cases "zed settings.json" "python3 $SRC/dot_config/zed/modify_settings.
   "sed 's/\"ui_font_size\": 16/\"ui_font_size\": 20/'" \
   "jq -e '.ui_font_size==16'" "jq -e '.vim_mode==true'"
 
+# --- ~/.gemini/config/skills.json -------------------------------------------
+gemini_skills="sh $SRC/dot_gemini/config/modify_skills.json"
+$gemini_skills < /dev/null > "$T/gemini-skills.json"
+modifier_cases "gemini skills.json" "$gemini_skills" "$T/gemini-skills.json" \
+  "jq '.inherits=[{\"path\":\"~/shared/skills.json\"}] | .entries += [{\"path\":\"~/local-skills\"}]'" \
+  "jq '.entries = [.entries[] | select(.path != \"~/.agents/skills\")]'" \
+  "jq -e 'any(.entries[]; .path==\"~/.agents/skills\")'" \
+  "jq -e '.inherits==[{\"path\":\"~/shared/skills.json\"}] and any(.entries[]; .path==\"~/local-skills\")'"
+check "gemini skills.json: blank file gets the shared skills entry" \
+  "printf ' \n' | $gemini_skills | jq -e '.entries==[{\"path\":\"~/.agents/skills\"}]'"
+
+# --- ~/.gemini/config/mcp_config.json ---------------------------------------
+HOME="$T/gm" render "$SRC/dot_gemini/config/modify_mcp_config.json.tmpl" "$T/gemini-mcp.sh"
+gemini_mcp="sh $T/gemini-mcp.sh"
+$gemini_mcp < /dev/null > "$T/gemini-mcp.json"
+modifier_cases "gemini mcp_config.json" "$gemini_mcp" "$T/gemini-mcp.json" \
+  "jq '.mcpServers.mine={\"serverUrl\":\"https://example.com/mcp\"} | .mcpServers.dbhub.env={\"A\":\"1\"} | .mcpServers.dbhub.disabled=false | .mcpServers.slack.disabled=true | .note=\"local\"'" \
+  "jq '.mcpServers.dbhub.command=\"x\" | .mcpServers.github.serverUrl=\"https://wrong\" | del(.mcpServers.atlassian)'" \
+  "jq -e '.mcpServers.dbhub.command==\"$T/gm/.local/bin/dbhub\" and .mcpServers.github.serverUrl==\"https://api.githubcopilot.com/mcp/\" and .mcpServers.atlassian.serverUrl==\"https://mcp.atlassian.com/v2/mcp\" and .mcpServers.slack.serverUrl==\"https://mcp.slack.com/mcp\"'" \
+  "jq -e '.mcpServers.mine.serverUrl==\"https://example.com/mcp\" and .mcpServers.dbhub.env=={\"A\":\"1\"} and .mcpServers.dbhub.disabled==false and .mcpServers.slack.disabled==true and .note==\"local\"'"
+check "gemini mcp_config.json: empty file gets all four owned servers" \
+  "printf '' | $gemini_mcp | jq -e '(.mcpServers | keys) == [\"atlassian\",\"dbhub\",\"github\",\"slack\"] and (.mcpServers.dbhub | has(\"args\") | not)'"
+
+# --- ~/.gemini/config/hooks.json --------------------------------------------
+gemini_hooks="sh $SRC/dot_gemini/config/modify_hooks.json"
+$gemini_hooks < /dev/null > "$T/gemini-hooks.json"
+modifier_cases "gemini hooks.json" "$gemini_hooks" "$T/gemini-hooks.json" \
+  "jq '.local={\"PreToolUse\":[{\"matcher\":\"run_command\",\"hooks\":[{\"type\":\"command\",\"command\":\"my-hook\"}]}]}'" \
+  "jq 'del(.[\"gh-comment-attribution\"]) | .[\"chezmoi-guard\"].PreToolUse[0].matcher=\"wrong\"'" \
+  "jq -e '.\"chezmoi-guard\".PreToolUse[0].matcher==\"write_file|edit_file\" and .\"gh-comment-attribution\".PreToolUse[0].hooks[0].command==\"~/.claude/hooks/gh-comment-attribution.sh antigravity\"'" \
+  "jq -e '.local.PreToolUse[0].hooks[0].command==\"my-hook\"'"
+check "gemini hooks.json: blank file gets both owned hooks" \
+  "printf ' \n' | $gemini_hooks | jq -e 'keys==[\"chezmoi-guard\",\"gh-comment-attribution\"]'"
+
 # --- ~/.agents/.skill-lock.json ---------------------------------------------
 render "$SRC/dot_agents/modify_dot_skill-lock.json.tmpl" "$T/lock.sh"
 sh "$T/lock.sh" < /dev/null > "$T/lock.json"
@@ -609,7 +643,9 @@ check "missing always-on plugins are installed with each tool's CLI" \
 check "per-project plugin marketplaces are registered with the claude CLI" \
   "grep -qx 'claude plugin marketplace add astral-sh/agent-plugins' $T/installs.log && test \"\$(grep -c marketplace $T/installs.log)\" = 1"
 mkdir -p "$E/.claude/plugins"; printf '{"astral-sh":{}}' > "$E/.claude/plugins/known_marketplaces.json"
-check "global instructions linked for Claude and Codex" "test \"\$(readlink $E/.claude/CLAUDE.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.codex/AGENTS.md)\" = ../.config/AGENTS.md && grep -q '^<premises_and_facts>' $E/.config/AGENTS.md"
+check "global instructions linked for Claude, Codex and Antigravity" "test \"\$(readlink $E/.claude/CLAUDE.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.codex/AGENTS.md)\" = ../.config/AGENTS.md && test \"\$(readlink $E/.gemini/config/AGENTS.md)\" = ../../.config/AGENTS.md && grep -q '^<premises_and_facts>' $E/.config/AGENTS.md"
+check "Antigravity skills.json, mcp_config.json and hooks.json deployed" \
+  "jq -e '.entries==[{\"path\":\"~/.agents/skills\"}]' $E/.gemini/config/skills.json && jq -e '(.mcpServers | keys)==[\"atlassian\",\"dbhub\",\"github\",\"slack\"] and .mcpServers.dbhub.command==\"$E/.local/bin/dbhub\" and .mcpServers.github.serverUrl==\"https://api.githubcopilot.com/mcp/\"' $E/.gemini/config/mcp_config.json && jq -e 'keys==[\"chezmoi-guard\",\"gh-comment-attribution\"]' $E/.gemini/config/hooks.json"
 jq '.statusLine.command="x" | .advisorModel="opus" | .spinnerTipsEnabled=false' "$E/.claude/settings.json" > "$T/s" && mv "$T/s" "$E/.claude/settings.json"
 echo 'export MORE=2' >> "$E/.zshrc"
 check "re-apply after owned + peripheral edits succeeds" "cz apply"
@@ -639,6 +675,25 @@ check "Codex denies an unattributed GitHub MCP comment" \
   "attribution < $T/gh-event | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"'"
 jq '.tool_input.body += " https://developers.openai.com/codex"' "$T/gh-event" > "$T/attributed"
 check "Codex allows a GitHub MCP comment with its footer" "attribution < $T/attributed > $T/hook-output && test ! -s $T/hook-output"
+
+# Exercise the deployed handlers with Antigravity payloads.
+agy_guard() { (cd "$E" && HOME="$E" PATH="$E/bin:$PATH" ./.claude/hooks/chezmoi-guard.sh antigravity); }
+agy_attr() { HOME="$E" "$E/.claude/hooks/gh-comment-attribution.sh" antigravity; }
+printf '%s\n' '{"toolCall":{"name":"edit_file","args":{"Path":".zshrc"}}}' > "$T/agy-edit"
+check "Antigravity edit touching a managed target returns allow with source hint" \
+  "agy_guard < $T/agy-edit | jq -e '.decision==\"allow\" and (.reason|contains(\"home/modify_dot_zshrc.tmpl\"))'"
+printf '%s\n' '{"toolCall":{"name":"write_file","args":{"Path":"scratch"}}}' > "$T/agy-edit"
+check "Antigravity edit on an unmanaged target returns empty JSON object" \
+  "agy_guard < $T/agy-edit | jq -e '.=={}'"
+printf '%s\n' '{"toolCall":{"name":"run_command","args":{"CommandLine":"gh pr comment 1 --body hello"}}}' > "$T/agy-gh"
+check "Antigravity denies an unattributed gh comment" \
+  "agy_attr < $T/agy-gh | jq -e '.decision==\"deny\" and (.reason|contains(\"https://antigravity.google\"))'"
+printf '%s\n' '{"toolCall":{"name":"mcp__github__add_issue_comment","args":{"body":"hello"}}}' > "$T/agy-gh"
+check "Antigravity denies an unattributed GitHub MCP comment" \
+  "agy_attr < $T/agy-gh | jq -e '.decision==\"deny\"'"
+jq '.toolCall.args.body += " https://antigravity.google"' "$T/agy-gh" > "$T/agy-gh-ok"
+check "Antigravity allows a GitHub MCP comment with its footer" \
+  "agy_attr < $T/agy-gh-ok | jq -e '.=={}'"
 
 # --- storage-cleanup skill: survey and reclaim on throwaway repositories -------
 echo "storage-cleanup survey and reclaim"

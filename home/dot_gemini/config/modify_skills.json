@@ -1,0 +1,36 @@
+#!/bin/sh
+# Partially manage ~/.gemini/config/skills.json (see docs/features/0005-*/design.md).
+# Owned: the ~/.agents/skills entry in .entries.
+# Peripheral: other entries (including include_only/exclude on unrelated paths)
+# and inherits. Conforming input passes byte for byte.
+set -eu
+raw=$(cat; printf X)
+input=${raw%X}
+case "$input" in
+  *[![:space:]]*) ;;
+  *) input='{}' ;;
+esac
+
+own='
+  def entry: {"path": "~/.agents/skills"};
+  def own:
+    .entries = (
+      (.entries // [])
+      | if any(.[]; .path == "~/.agents/skills")
+        then map(if .path == "~/.agents/skills" then . + entry else . end)
+        else . + [entry]
+        end
+    );
+'
+
+if printf '%s' "$input" | jq -e "$own . == own" >/dev/null; then
+  printf '%s' "$input"
+  exit 0
+fi
+
+out=$(printf '%s' "$input" | jq "$own own")
+case "$input" in
+  *'
+') printf '%s\n' "$out" ;;
+  *) printf '%s' "$out" ;;
+esac

@@ -1,0 +1,45 @@
+#!/bin/sh
+# Partially manage ~/.gemini/config/mcp_config.json (see docs/features/0005-*/design.md).
+# Owned: command (and non-empty args) of chezmoi's stdio MCP servers in
+# .chezmoidata/mcp.json, plus serverUrl of GitHub and the remote HTTP servers
+# in .antigravityRemoteMcp.
+# Peripheral: disabled, env, headers, timeoutSeconds, other servers, and
+# top-level keys. Conforming input passes byte for byte.
+set -eu
+raw=$(cat; printf X)
+input=${raw%X}
+case "$input" in
+  *[![:space:]]*) ;;
+  *) input='{}' ;;
+esac
+
+owned=$(cat <<'JSON'
+{
+{{- range $name, $s := .mcpServers }}
+  {{- if $s.args }}
+  {{ $name | toJson }}: {{ dict "command" (joinPath $.chezmoi.homeDir $s.command) "args" $s.args | toJson }},
+  {{- else }}
+  {{ $name | toJson }}: {{ dict "command" (joinPath $.chezmoi.homeDir $s.command) | toJson }},
+  {{- end }}
+{{- end }}
+{{- range $name, $url := .antigravityRemoteMcp }}
+  {{ $name | toJson }}: {{ dict "serverUrl" $url | toJson }},
+{{- end }}
+  "github": {{ dict "serverUrl" .claudeGithubUrl | toJson }}
+}
+JSON
+)
+
+own='def own: .mcpServers = ((.mcpServers // {}) | reduce ($o | to_entries[]) as $e (.; .[$e.key] = ((.[$e.key] // {}) + $e.value)));'
+
+if printf '%s' "$input" | jq -e --argjson o "$owned" "$own . == own" >/dev/null; then
+  printf '%s' "$input"
+  exit 0
+fi
+
+out=$(printf '%s' "$input" | jq --argjson o "$owned" "$own own")
+case "$input" in
+  *'
+') printf '%s\n' "$out" ;;
+  *) printf '%s' "$out" ;;
+esac

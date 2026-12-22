@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Partially manage ~/.config/AGENTS.md, the global agent instructions.
 
-~/.claude/CLAUDE.md and ~/.codex/AGENTS.md link here. The file sits outside
-the directory walk both tools do from a project, so it loads exactly once.
+~/.claude/CLAUDE.md, ~/.codex/AGENTS.md, and ~/.gemini/config/AGENTS.md link
+here. The file sits outside the directory walk those tools do from a project,
+so it loads exactly once.
 
 chezmoi owns the tagged blocks in OWNED, at the head of the file in that order
 (models weigh earlier instructions more). Any other block or text is a

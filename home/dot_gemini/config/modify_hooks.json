@@ -1,0 +1,56 @@
+#!/bin/sh
+# Partially manage ~/.gemini/config/hooks.json (see docs/features/0005-*/design.md).
+# Owned: the top-level "chezmoi-guard" and "gh-comment-attribution" hook entries.
+# Peripheral: any other named hooks. Conforming input passes byte for byte.
+set -eu
+
+raw=$(cat; printf X)
+input=${raw%X}
+case "$input" in
+  *[![:space:]]*) ;;
+  *) input='{}' ;;
+esac
+
+own='
+def owned: {
+  "chezmoi-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/chezmoi-guard.sh antigravity"
+          }
+        ]
+      }
+    ]
+  },
+  "gh-comment-attribution": {
+    "PreToolUse": [
+      {
+        "matcher": "(?i)^(run_command|mcp__[^ ]*github[^ ]*__(add_issue_comment|add_comment_to_pending_review|add_reply_to_pull_request_comment|pull_request_review_write))$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/gh-comment-attribution.sh antigravity"
+          }
+        ]
+      }
+    ]
+  }
+};
+def own: . + owned;
+'
+
+if printf '%s' "$input" | jq -e "$own . == own" >/dev/null; then
+  printf '%s' "$input"
+  exit 0
+fi
+
+out=$(printf '%s' "$input" | jq "$own own")
+case "$input" in
+  *'
+') printf '%s\n' "$out" ;;
+  *) printf '%s' "$out" ;;
+esac

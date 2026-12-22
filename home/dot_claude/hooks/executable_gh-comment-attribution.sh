@@ -28,6 +28,7 @@ set -uo pipefail
 
 case "${1:-claude}" in
   codex) CLIENT='Codex'; MARKER='developers.openai.com/codex' ;;
+  antigravity) CLIENT='Antigravity'; MARKER='antigravity.google' ;;
   *) CLIENT='Claude Code'; MARKER='claude.com/claude-code' ;;
 esac
 
@@ -37,13 +38,30 @@ REASON="이 GitHub 코멘트에 $CLIENT 작성 표시가 없습니다. 코멘트
 
 (hook은 $MARKER 마커가 본문에 있는지 확인합니다. Bash 경로는 --body-file/-F 대상 파일도 검사합니다.)"
 
+allow() {
+  [ "$CLIENT" = Antigravity ] && printf '{}\n'
+  exit 0
+}
+
 deny() {
-  jq -n --arg r "$REASON" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+  if [ "$CLIENT" = Antigravity ]; then
+    jq -n --arg r "$REASON" '{decision:"deny",reason:$r}'
+  else
+    jq -n --arg r "$REASON" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+  fi
   exit 0
 }
 
 input=$(cat)
-tool=$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null)
+if [ "$CLIENT" = Antigravity ]; then
+  tool=$(printf '%s' "$input" | jq -r '.toolCall.name // ""' 2>/dev/null)
+  body_input=$(printf '%s' "$input" | jq -r '.toolCall.args.body // ""' 2>/dev/null)
+  cmd=$(printf '%s' "$input" | jq -r '.toolCall.args.CommandLine // ""' 2>/dev/null)
+else
+  tool=$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null)
+  body_input=$(printf '%s' "$input" | jq -r '.tool_input.body // ""' 2>/dev/null)
+  cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null)
+fi
 # Match case-insensitively: the server segment of an MCP tool name is the user's
 # own server label, so the same tool arrives as both `plugin_github_github` and
 # `claude_ai_GitHub_MCP`. A case-sensitive glob silently misses the latter.
@@ -57,11 +75,11 @@ case "$tool_lc" in
   | mcp__*github*__add_comment_to_pending_review \
   | mcp__*github*__add_reply_to_pull_request_comment \
   | mcp__*github*__pull_request_review_write)
-    body=$(printf '%s' "$input" | jq -r '.tool_input.body // ""' 2>/dev/null)
+    body="$body_input"
     # No body (review approve/request-changes without text, resolve_thread,
     # delete_pending, etc.) -> nothing to attribute.
-    [ -n "$body" ] || exit 0
-    printf '%s' "$body" | grep -qF "$MARKER" && exit 0
+    [ -n "$body" ] || allow
+    printf '%s' "$body" | grep -qF "$MARKER" && allow
     deny
     ;;
 esac
@@ -69,17 +87,16 @@ esac
 # ---------------------------------------------------------------------------
 # Channel 1: Bash `gh` commands.
 # ---------------------------------------------------------------------------
-cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null)
 
 # Fast path: not a gh invocation -> nothing to enforce.
 case "$cmd" in
   *gh*) ;;
-  *) exit 0 ;;
+  *) allow ;;
 esac
 
 # Don't block help output.
 case "$cmd" in
-  *--help*|*" -h "*|*" -h") exit 0 ;;
+  *--help*|*" -h "*|*" -h") allow ;;
 esac
 
 is_post=0
@@ -106,7 +123,7 @@ if printf '%s' "$cmd" | grep -Eq 'gh[[:space:]]+api'; then
   fi
 fi
 
-[ "$is_post" -eq 1 ] || exit 0
+[ "$is_post" -eq 1 ] || allow
 
 # ---------------------------------------------------------------------------
 # Exemption: Atlantis command comments.
@@ -129,7 +146,7 @@ atlantis_verbs='(plan|apply|unlock|approve_policies|import|state|version|help)'
 # Inline body:  --body 'atlantis plan' | --body="atlantis plan" | -b atlantis\ plan
 if printf '%s' "$cmd" |
    grep -Eq -- "(--body|-b)[[:space:]=]+[\"']?atlantis[[:space:]]+$atlantis_verbs\b"; then
-  exit 0
+  allow
 fi
 
 # Body file whose first non-blank line is an Atlantis command.
@@ -145,7 +162,7 @@ while IFS= read -r f; do
   [ -f "$f" ] || continue
   if awk 'NF { print; exit }' "$f" 2>/dev/null |
      grep -Eq "^atlantis[[:space:]]+$atlantis_verbs\b"; then
-    exit 0
+    allow
   fi
 done <<EOF
 $atlantis_body_files
@@ -153,7 +170,7 @@ EOF
 
 # Marker inline? (covers --body "..." and heredoc bodies, which live in cmd)
 if printf '%s' "$cmd" | grep -qF "$MARKER"; then
-  exit 0
+  allow
 fi
 
 # Marker in a referenced body file?  Collect candidate paths from
@@ -170,7 +187,7 @@ while IFS= read -r f; do
   [ -n "$f" ] || continue
   f=${f%\"}; f=${f#\"}; f=${f%\'}; f=${f#\'}   # strip surrounding quotes
   if [ -f "$f" ] && grep -qF "$MARKER" "$f" 2>/dev/null; then
-    exit 0
+    allow
   fi
 done <<EOF
 $candidates
