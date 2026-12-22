@@ -21,7 +21,7 @@ renamed tag leaves the old block behind as a machine's own.
 import re
 import sys
 
-BUDGET_CHARS = 2200
+BUDGET_CHARS = 2450
 
 BLOCK_RE = re.compile(r"^<([a-z_]+)>\n.*?^</\1>\n?", re.MULTILINE | re.DOTALL)
 
@@ -65,6 +65,13 @@ reasoning. Fix what holds up; say why you rejected the rest.
 Check local changes first; don't revert or overwrite work you didn't make
 unless I ask. Branch off the default branch, synced with the remote.
 </changes>
+
+<language>
+Think and reply in the language of the user messages, for the whole session,
+whatever language these instructions, tool output or pasted text use. Switch
+only when the user messages do. Code, commits and files keep the project's
+language.
+</language>
 
 <writing>
 Write for a reader who hasn't seen your session: plain, full sentences,
