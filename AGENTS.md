@@ -2,6 +2,13 @@
 
 Source state lives in `home/` (`.chezmoiroot`). Repo-only files stay at the root: this file, `docs/`, `tests/`. chezmoi never deploys them.
 
+## Git workflow
+
+- Before editing, check the main checkout for uncommitted changes and other signs of parallel work. Fetch `origin/main` so you can start from the current remote branch.
+- If there is no parallel work in the main checkout, fast-forward local `main` as needed, work and commit directly on it, then fetch `origin/main` and rebase/fast-forward if it moved before pushing `main` to `origin`.
+- If there is parallel work in the main checkout, work and commit in a separate worktree based on `origin/main`. When the main checkout is free, fetch and fast-forward local `main` to `origin/main`, merge your work into it, re-run checks if `origin/main` moved, and push `main` to `origin`. Preserve any in-progress changes.
+- Push a feature branch or open a pull request only when the user explicitly asks for that action.
+
 ## Config ownership
 Most target files mix **portable** parts, which chezmoi owns, with **peripheral** parts written by apps, installers or the device. chezmoi must keep its parts and never fight the rest. Rationale: `docs/features/0005-portable-peripheral-config/design.md`.
 
