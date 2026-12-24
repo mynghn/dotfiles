@@ -461,6 +461,17 @@ check "t3 antigravity: conforming config.json is untouched on re-run" \
 printf '{invalid\n' > "$TA/.t3/userdata/providers/antigravity/inst-c/config/config.json"
 check "t3 antigravity: invalid config.json fails loudly without overwriting" \
   "! t3_agy 2>/dev/null && grep -qx '{invalid' $TA/.t3/userdata/providers/antigravity/inst-c/config/config.json"
+rm "$TA/.t3/userdata/providers/antigravity/inst-c/config/config.json"
+mkdir -p "$TA/.t3/userdata/providers/antigravity/inst-a/antigravity-acp" "$TA/.t3/userdata/providers/antigravity/inst-b/antigravity-acp"
+printf 'existing\n' > "$TA/.t3/userdata/providers/antigravity/inst-b/antigravity-acp/mcp_oauth_tokens.json"
+t3_agy
+check "t3 antigravity: missing desktop mcp_oauth_tokens.json creates no dangling symlink" \
+  "test ! -e $TA/.t3/userdata/providers/antigravity/inst-a/antigravity-acp/mcp_oauth_tokens.json && test ! -L $TA/.t3/userdata/providers/antigravity/inst-a/antigravity-acp/mcp_oauth_tokens.json"
+mkdir -p "$TA/.gemini/antigravity"
+printf '{}\n' > "$TA/.gemini/antigravity/mcp_oauth_tokens.json"
+t3_agy
+check "t3 antigravity: mcp_oauth_tokens.json symlinked even when config.json already conforms; existing file untouched" \
+  "test \"\$(readlink $TA/.t3/userdata/providers/antigravity/inst-a/antigravity-acp/mcp_oauth_tokens.json)\" = $TA/.gemini/antigravity/mcp_oauth_tokens.json && test ! -L $TA/.t3/userdata/providers/antigravity/inst-b/antigravity-acp/mcp_oauth_tokens.json && grep -qx existing $TA/.t3/userdata/providers/antigravity/inst-b/antigravity-acp/mcp_oauth_tokens.json"
 
 # --- ~/.agents/.skill-lock.json ---------------------------------------------
 render "$SRC/dot_agents/modify_dot_skill-lock.json.tmpl" "$T/lock.sh"
