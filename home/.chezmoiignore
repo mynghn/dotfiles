@@ -6,3 +6,15 @@
 .t3
 .t3/**
 {{ end }}
+
+# Obsidian: own CLI opt-in only on macOS where Obsidian has created obsidian.json.
+{{ if or (ne .chezmoi.os "darwin") (not (stat (joinPath .chezmoi.homeDir "Library/Application Support/obsidian/obsidian.json"))) }}
+Library
+Library/**
+{{ end }}
+
+# Obsidian CLI shim: deploy only on macOS where Obsidian's bundled CLI exists
+# and neither Homebrew nor Obsidian's built-in registration already links it.
+{{ if or (ne .chezmoi.os "darwin") (not (stat "/Applications/Obsidian.app/Contents/MacOS/obsidian-cli")) (stat "/opt/homebrew/bin/obsidian") (stat "/usr/local/bin/obsidian") }}
+.local/bin/obsidian
+{{ end }}

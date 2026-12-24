@@ -29,6 +29,26 @@
         "wellKnownDigest": "sha256:ed54abcadd593165c95973a05f84c6a6eab048fd8e50d53221be36aed1c50686",
         "installedAt": "2026-12-24T14:18:57.693Z",
         "updatedAt": "2026-12-24T14:18:57.693Z"
+      },
+      "obsidian-cli": {
+        "source": "obsidianmd/obsidian-skills",
+        "sourceType": "github",
+        "sourceUrl": "https://github.com/obsidianmd/obsidian-skills.git",
+        "skillPath": "plugins/obsidian/skills/obsidian-cli/SKILL.md",
+        "skillFolderHash": "696b97ed34dd03adaf289461f763bb78e001f145",
+        "commit": "43d0e1faa2c671b07264cfd5e2406d6f5745eba5",
+        "installedAt": "2026-12-24T13:11:56.207Z",
+        "updatedAt": "2026-12-24T13:11:56.207Z"
+      },
+      "obsidian-markdown": {
+        "source": "obsidianmd/obsidian-skills",
+        "sourceType": "github",
+        "sourceUrl": "https://github.com/obsidianmd/obsidian-skills.git",
+        "skillPath": "plugins/obsidian/skills/obsidian-markdown/SKILL.md",
+        "skillFolderHash": "36b71678f9559692d41f6eefaf8a32f71c72c68a",
+        "commit": "43d0e1faa2c671b07264cfd5e2406d6f5745eba5",
+        "installedAt": "2026-12-24T13:11:56.207Z",
+        "updatedAt": "2026-12-24T13:11:56.207Z"
       }
     },
     "agents": [

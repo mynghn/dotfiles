@@ -1,0 +1,19 @@
+#!/bin/sh
+# Partially manage ~/Library/Application Support/obsidian/obsidian.json
+# (see docs/features/0005-*/design.md).
+# Owned: .cli = true.
+# Peripheral: .vaults and all other app-written keys.
+# Conforming input passes byte for byte.
+set -eu
+raw=$(cat; printf X)
+input=${raw%X}
+case "$input" in
+  *[![:space:]]*) ;;
+  *) input='{}' ;;
+esac
+own='def own: .cli = true;'
+if printf '%s' "$input" | jq -e "$own . == own" >/dev/null; then
+  printf '%s' "$input"
+else
+  printf '%s' "$input" | jq "$own own"
+fi

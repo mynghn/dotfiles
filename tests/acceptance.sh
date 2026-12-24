@@ -484,7 +484,7 @@ modifier_cases "skill lock" "sh $T/lock.sh" "$T/lock.json" \
 echo "skills install script"
 render "$SRC/run_after_npx-skills.sh.tmpl" "$T/skills.sh"
 K="$T/skills"; mkdir -p "$K/bin" "$K/.agents/skills" "$K/.claude/skills"
-for s in archify archify-pr find-skills; do mkdir -p "$K/.agents/skills/$s"; echo x > "$K/.agents/skills/$s/SKILL.md"; ln -s "../../.agents/skills/$s" "$K/.claude/skills/$s"; done
+for s in archify archify-pr find-skills obsidian-cli obsidian-markdown; do mkdir -p "$K/.agents/skills/$s"; echo x > "$K/.agents/skills/$s/SKILL.md"; ln -s "../../.agents/skills/$s" "$K/.claude/skills/$s"; done
 cp "$T/lock.json" "$K/.agents/.skill-lock.json"
 # Stub npx: log the skill; if $NPX_DIGEST is set, record it as the installed archify digest.
 cat > "$K/bin/npx" <<'SH'
@@ -494,7 +494,7 @@ if [ -n "${NPX_DIGEST:-}" ]; then jq --arg d "$NPX_DIGEST" '.skills.archify.well
 SH
 chmod +x "$K/bin/npx"
 sk(){ rm -f "$K/npx.log"; HOME="$K" XDG_STATE_HOME="$K/state" PATH="$K/bin:$PATH" bash "$T/skills.sh" 2> "$K/err"; }
-sk; check "first run installs every owned skill once (no pin recorded yet)" "LC_ALL=C sort $K/npx.log | tr '\n' ' ' | grep -qx 'archify archify-pr find-skills '"
+sk; check "first run installs every owned skill once (no pin recorded yet)" "LC_ALL=C sort $K/npx.log | tr '\n' ' ' | grep -qx 'archify archify-pr find-skills obsidian-cli obsidian-markdown '"
 sk; check "unchanged pins install nothing" "test ! -e $K/npx.log"
 jq '.skills.archify.wellKnownDigest="sha256:new"' "$K/.agents/.skill-lock.json" > "$K/l" && mv "$K/l" "$K/.agents/.skill-lock.json"
 cp "$K/.agents/.skill-lock.json" "$K/lock-before"
@@ -525,6 +525,18 @@ modifier_cases "gitconfig" "sh $T/git.sh" "$T/gc" \
   "cat - <(printf '[filter \"lfs\"]\n\trequired = false\n[core]\n\texcludesfile = ~/x\n')" \
   "test \"\$(git config -f $T/o filter.lfs.required)\" = true && ! git config -f $T/o core.excludesfile && true" \
   "git config -f $T/o alias.co >/dev/null && true"
+
+# --- ~/Library/Application Support/obsidian/obsidian.json ---------------------
+cp "$SRC/private_Library/private_Application Support/private_obsidian/modify_obsidian.json" "$T/obs.sh"
+printf '{"vaults":{"v1":{"path":"/tmp/vault","ts":1}}}' | sh "$T/obs.sh" > "$T/obs.json"
+modifier_cases "obsidian.json" "sh $T/obs.sh" "$T/obs.json" \
+  "jq '.vaults.v2={\"path\":\"/tmp/other\",\"ts\":2}'" \
+  "jq '.cli=false'" \
+  "jq -e '.cli==true'" \
+  "jq -e '.vaults.v1.path==\"/tmp/vault\" and .vaults.v2.path==\"/tmp/other\"'"
+check "obsidian CLI shim has valid sh syntax" "sh -n $SRC/dot_local/bin/executable_obsidian"
+check "obsidian.json is ignored when absent (no stray Library folder)" \
+  "mkdir -p $T/no-obs && ! HOME=$T/no-obs chezmoi --source $REPO managed | grep -q '^Library'"
 
 # --- ~/.t3/userdata/settings.json -------------------------------------------
 t3="sh $SRC/private_dot_t3/private_userdata/modify_private_settings.json"
@@ -690,7 +702,11 @@ printf '%s\n' "$zeroops" > "$E/.codex/hooks.json"
 cp "$T/cfg-in" "$E/.codex/config.toml"
 mkdir -p "$E/.config"
 python3 <(git -C "$REPO" show e0bd604:home/dot_config/modify_AGENTS.md) < /dev/null > "$E/.config/AGENTS.md"
+mkdir -p "$E/Library/Application Support/obsidian"
+printf '{"vaults":{"v1":{"path":"/tmp/vault","ts":1}}}' > "$E/Library/Application Support/obsidian/obsidian.json"
 check "first apply succeeds without prompting" "cz apply"
+check "Obsidian: enables cli while keeping vaults (macOS only)" \
+  "[ \"\$(uname -s)\" != Darwin ] || jq -e '.cli==true and .vaults.v1.path==\"/tmp/vault\"' \"$E/Library/Application Support/obsidian/obsidian.json\""
 check "apply retires the GitHub plugin and both T3 tokens, and removes only the owned shell export" \
   "jq -e '.enabledPlugins|has(\"github@claude-plugins-official\")|not' $E/.claude/settings.json && ! grep -q 'claude plugin install github@' $T/installs.log && jq -e '.providerInstances|.claudeAgent.environment==[{name:\"MINE\",value:\"keep\"}] and .[\"claude-chrome\"].environment==[]' $E/.t3/userdata/settings.json && ! grep -q GITHUB_PERSONAL_ACCESS_TOKEN $E/.zshenv && grep -qx 'export MINE=1' $E/.zshenv && test -x $E/.local/bin/github-mcp-headers"
 check "Claude routes GitHub comment tools to the attribution hook" \

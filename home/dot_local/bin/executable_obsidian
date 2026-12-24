@@ -1,0 +1,4 @@
+#!/bin/sh
+# Expose Obsidian's bundled macOS CLI on PATH for DMG-installed Obsidian
+# (where Homebrew's /opt/homebrew/bin/obsidian symlink is absent).
+exec /Applications/Obsidian.app/Contents/MacOS/obsidian-cli "$@"
