@@ -724,7 +724,7 @@ check "login shells put Homebrew's tools ahead of the system's (skipped without 
 check "missing Homebrew formulae are installed" "! sed 's/^/brew /' $T/brew-expected | grep -vxF -f $T/installs.log"
 check "Claude MCP server added and the dbhub command deployed" "grep -qx 'claude mcp add-json --scope user dbhub {\"args\":\[\],\"command\":\"$E/.local/bin/dbhub\",\"type\":\"stdio\"}' $T/installs.log && test -x $E/.local/bin/dbhub && test ! -e $E/.local/bin/mysql-mcp && test ! -e $E/.config/mysql-mcp"
 check "missing always-on plugins are installed with each tool's CLI" \
-  "grep -qx 'claude plugin install atlassian@claude-plugins-official --scope user' $T/installs.log && grep -qx 'claude plugin install gopls-lsp@claude-plugins-official --scope user' $T/installs.log && grep -qx 'claude plugin install typescript-lsp@claude-plugins-official --scope user' $T/installs.log && grep -qx 'codex plugin add github@openai-curated-remote' $T/installs.log"
+  "grep -qx 'claude plugin install atlassian@claude-plugins-official --scope user' $T/installs.log && grep -qx 'claude plugin install gopls-lsp@claude-plugins-official --scope user' $T/installs.log && grep -qx 'claude plugin install skill-creator@claude-plugins-official --scope user' $T/installs.log && grep -qx 'claude plugin install typescript-lsp@claude-plugins-official --scope user' $T/installs.log && grep -qx 'codex plugin add github@openai-curated-remote' $T/installs.log"
 check "per-project plugin marketplaces are registered with the claude CLI" \
   "grep -qx 'claude plugin marketplace add astral-sh/agent-plugins' $T/installs.log && test \"\$(grep -c marketplace $T/installs.log)\" = 1"
 mkdir -p "$E/.claude/plugins"; printf '{"astral-sh":{}}' > "$E/.claude/plugins/known_marketplaces.json"

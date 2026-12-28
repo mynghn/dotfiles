@@ -4,6 +4,7 @@
       "on": [
         "atlassian@claude-plugins-official",
         "gopls-lsp@claude-plugins-official",
+        "skill-creator@claude-plugins-official",
         "typescript-lsp@claude-plugins-official"
       ],
       "projectOnly": [
